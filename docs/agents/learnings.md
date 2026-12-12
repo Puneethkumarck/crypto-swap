@@ -66,7 +66,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### Run a single test task with `DOCKER_HOST` set, as the `Makefile` does
 
-#17, 2026-12-01; #35 and #33. `./gradlew ...:integrationTest` or `...:businessTest --tests ...` outside `make` fails every container test with "Could not find a valid Docker environment" on OrbStack, because Testcontainers does not follow the Docker CLI context and only the `Makefile` sets `DOCKER_HOST`. Run `export DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')` in the same command first. A `docker.host` in `~/.testcontainers.properties` naming a socket that is down (Docker Desktop not running) fails the same way, even under `make`; `DOCKER_HOST` overrides it (#38, #168).
+#17, 2026-12-01; #35 and #33. `./gradlew ...:integrationTest` or `...:businessTest --tests ...` outside `make` fails every container test with "Could not find a valid Docker environment" on OrbStack, because Testcontainers does not follow the Docker CLI context and only the `Makefile` sets `DOCKER_HOST`. Run `export DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')` in the same command first. A `docker.host` in `~/.testcontainers.properties` naming a socket that is down (Docker Desktop not running) fails the same way, even under `make`; `DOCKER_HOST` overrides it (#38, #168, #188).
 
 ### `Clock.systemUTC()` gives nanoseconds on Linux and microseconds on macOS
 
@@ -538,3 +538,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A handler test that pins the events published must count the `null`s too
 
 #203, 2026-12-12. `ExchangeCommandHandler.save` publishes `change.event()` for every change, so a change with no event publishes `null`, and `should().publish(event)` per change fails with `TooManyActualInvocations`. Replace `any(...)` matchers with each distinct event of the expected `ExchangeStateUpdater` changes, verified `times(Collections.frequency(...))`, then `shouldHaveNoMoreInteractions()`, as `ExchangeCommandHandlerTest.ExtraDepositTests.shouldHavePublishedOnly` does.
+
+### A handler that must also create another aggregate schedules it through the outbox
+
+#188, 2026-12-12. Calling another aggregate's command handler (for example `WriteOffCommandHandler.record`) inside the caller's `@Transactional` writes two aggregates in one transaction, which the Architecture standard forbids and only an ADR may allow (ADR-0026 allows it for an operator action only). Publish an event such as `WriteOffDue` instead: `OutboxEventPublisher` stores an entry in the caller's transaction, and `ExchangeOutboxHandler` calls the other handler in its own transaction, idempotent by a unique origin.

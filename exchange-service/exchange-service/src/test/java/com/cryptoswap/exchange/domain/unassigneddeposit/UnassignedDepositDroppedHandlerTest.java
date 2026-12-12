@@ -11,10 +11,14 @@ import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.de
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.dropPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.droppedDeposit;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnCompleted;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnFailed;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnFeePostingFailed;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnPostingFailed;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.unassignedSeenDeposit;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.unassignedDepositDropLoss;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
@@ -28,6 +32,7 @@ import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositDropped;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
+import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffDue;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
@@ -103,6 +108,30 @@ class UnassignedDepositDroppedHandlerTest {
   static Stream<UnassignedDeposit> depositsADropDoesNotReverse() {
     return Stream.of(depositPostingTriggered().depositPosted(PostingOutcome.REFUSED, SOME_DEPOSIT_CLOCK)
       .unassignedDeposit());
+  }
+
+  static Stream<UnassignedDeposit> depositsWhoseReturnWentOut() {
+    return Stream.of(returnCompleted(), returnPostingTriggered(), returnPostingFailed());
+  }
+
+  @ParameterizedTest
+  @MethodSource("depositsWhoseReturnWentOut")
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldRecordTheWriteOffOfADropAfterTheReturnWentOut(UnassignedDeposit deposit, CapturedOutput output) {
+    // given
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
+    var dropped = deposit.droppedAfterConfirmations(SOME_DEPOSIT_CLOCK).unassignedDeposit();
+
+    // when
+    handler.handle(DROPPED);
+
+    // then
+    then(deposits).should().save(dropped);
+    then(publisher).should().publish(new WriteOffDue(deposit.publicId(), unassignedDepositDropLoss(SOME_TRANSFER_ID,
+      UNASSIGNED_ADDRESS, deposit.amount())));
+    then(publisher).shouldHaveNoMoreInteractions();
+    assertThat(output.getAll()).containsPattern("ERROR .*Unassigned deposit dropped after its return was sent; a "
+      + "write-off of its loss is recorded for an operator's approval publicId=" + deposit.publicId());
   }
 
   static Stream<UnassignedDeposit> depositsReversedOnceTheirReturnOrFeeSettles() {

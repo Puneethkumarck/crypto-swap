@@ -45,6 +45,7 @@ import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.re
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.unassignedSeenDeposit;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.unassignedDepositDropLoss;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -1171,6 +1172,56 @@ class UnassignedDepositTest {
         .isInstanceOf(IdempotencyException.class)
         .hasMessage("The Idempotency-Key %s was already used for a different Posting retry"
           .formatted(SOME_RETRY_KEY));
+    }
+  }
+
+  @Nested
+  class WhenDroppedAfterItsReturn {
+
+    static Stream<UnassignedDeposit> depositsWhoseReturnWentOut() {
+      return Stream.of(returnCompleted(), returnPostingTriggered(), returnPostingFailed(),
+        returnPostingTriggered().returnPosted(PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK).unassignedDeposit());
+    }
+
+    static Stream<UnassignedDeposit> depositsWhoseReturnDidNotGoOut() {
+      return Stream.of(returnTriggered(), returnFailed(), returnFeePostingTriggered(), returnFeePostingFailed(),
+        depositPostingTriggered().depositPosted(PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK).unassignedDeposit());
+    }
+
+    @ParameterizedTest
+    @MethodSource("depositsWhoseReturnWentOut")
+    void shouldOweAWriteOffOfTheDepositCreditingCustody(UnassignedDeposit deposit) {
+      // given
+      var dropped = deposit.toBuilder().droppedAt(SOME_DROP_TIME).build();
+      var expected = unassignedDepositDropLoss(SOME_TRANSFER_ID, UNASSIGNED_ADDRESS, deposit.amount());
+
+      // when
+      var actual = dropped.dropLoss();
+
+      // then
+      assertThat(actual).contains(expected);
+    }
+
+    @ParameterizedTest
+    @MethodSource("depositsWhoseReturnDidNotGoOut")
+    void shouldOweNothingWhenNoReturnWentOut(UnassignedDeposit deposit) {
+      // given
+      var dropped = deposit.toBuilder().droppedAt(SOME_DROP_TIME).build();
+
+      // when
+      var actual = dropped.dropLoss();
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldOweNothingForAReturnWithNoDrop() {
+      // when
+      var actual = returnPostingTriggered().dropLoss();
+
+      // then
+      assertThat(actual).isEmpty();
     }
   }
 

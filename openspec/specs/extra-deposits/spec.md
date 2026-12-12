@@ -229,7 +229,8 @@ The Workflow SHALL wait for the return's result for `EXCHANGE_REFUND_TIMEOUT`. A
 A drop of a transfer that has a record SHALL be applied by its Workflow:
 - before its confirmations: the record moves to `DROPPED` and closes;
 - once its Posting is recorded, with no return sent: a reversing Posting (`OWED_TO_GUESTS` debit, `CUSTODY` credit, `…:DROPPED:1`) is requested, and the record closes once it is recorded;
-- after a return was sent: it is logged at ERROR for an operator, and the record is otherwise unchanged.
+- after a return went out (custody-service reported it completed): a pending write-off of the deposit is recorded (write-offs), the drop is logged at ERROR, and the record is otherwise unchanged;
+- while a return is in flight: the drop is recorded (`droppedAt`); a return that then completes records the same write-off, and one that fails leaves the record posted, so the reversing Posting applies.
 
 A drop of a record an operator closed SHALL be applied by the drop handler, since its Workflow has ended:
 - closed after its Posting: the record moves from `CLOSED` to `DROP_POSTING_TRIGGERED`, the same reversing Posting is requested under `…:DROPPED:1`, and the drop is logged at ERROR for review;
@@ -271,6 +272,14 @@ A dropped record SHALL NOT be returnable.
 #### Scenario: Business test of a close then a drop
 - **WHEN** a business test closes a confirming extra deposit after the cooldown and then drops its transfer
 - **THEN** the record is `DROPPED` and no Posting request is published for it
+
+#### Scenario: Dropped after its return went out
+- **WHEN** custody-service drops a transfer whose record's return custody-service reported completed
+- **THEN** a pending write-off of the deposit amount is recorded for the Exchange, no Posting is requested, the drop is logged at ERROR, and the record's status does not change
+
+#### Scenario: Dropped while its return is in flight, and the return completes
+- **WHEN** custody-service drops a transfer whose record is `RETURN_TRIGGERED`, and then reports the return completed
+- **THEN** the record moves on to its return Posting as before, and the pending write-off is recorded when the completion is applied
 
 ### Requirement: An open extra deposit makes the Exchange read Verifying
 An `IRREGULAR` record SHALL count as open from its creation until it is closed, dropped or returned and posted, unless it is below the minimum. While any record counts as open, the Exchange's Status SHALL be Verifying with `verifyingReason` `IRREGULAR_DEPOSIT`, whatever its Stage. A `COOLDOWN` record SHALL never count as open, but one that screening has held SHALL put the Exchange under review from the hold until it is settled (its return posted, closed or dropped): the Status SHALL then be Verifying with `verifyingReason` `DEPOSIT_REVIEW`, whatever the Stage, through a re-screen, a `KEPT` decision and a refund under way, unless an open `IRREGULAR` record gives `IRREGULAR_DEPOSIT`. The Exchange's own screening hold keeps its reason `DEPOSIT_SCREENING`. A Status change SHALL be published when the first such record opens or is held and when the last settles, and only then. A `COOLDOWN` record waiting for a Refund Address SHALL make the Exchange read Refund Pending when no Verifying overlay applies (cooldown-deposit-refund-pending); Verifying SHALL win over Refund Pending. A `COOLDOWN` record that screening never held and that does not wait for a Refund Address SHALL keep the address without an overlay. The Exchange's own flow SHALL NOT wait on any record.

@@ -38,6 +38,9 @@ import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsRoutes;
 import com.cryptoswap.exchange.api.model.SubjectType;
 import com.cryptoswap.exchange.api.model.VerifyingReason;
+import com.cryptoswap.exchange.api.model.WriteOffOrderRequest;
+import com.cryptoswap.exchange.api.model.WriteOffResponse;
+import com.cryptoswap.exchange.api.model.WriteOffStatus;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.common.ExchangeBusinessTestHelper;
 import com.cryptoswap.exchange.common.ExtraDepositBusinessTestHelper;
@@ -57,6 +60,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -152,6 +156,49 @@ class ExtraDepositBusinessTest extends BusinessTest {
     var read = exchangeServiceClient.exchange(created.exchangeId());
     assertThat(read.status()).isEqualTo(ExchangeStatus.EXPIRED);
     assertThat(read.ownStatus()).isNull();
+  }
+
+  @Test
+  void shouldWriteOffAReturnedDepositThatIsThenDroppedOnceAnOperatorApprovesIt() throws Exception {
+    // given
+    givenEveryCheckPasses();
+    var created = expired();
+    var transferId = "transfer-extra-returned-" + UUID.randomUUID();
+    helper.publishDeposit(depositOf(created, transferId, AssetCode.ETH, "0.2", 30));
+    helper.publishPosted(extra.posting(created, referenceOf(created, transferId, "DEPOSIT:1")));
+    await().atMost(PATIENCE).until(() -> ops(created).extraDeposits().getFirst().status(),
+      status -> status == ExtraDepositStatus.DEPOSIT_POSTING_COMPLETED);
+    custodyService.stubValidation(new AddressValidationResponse(AssetCode.ETH, RETURN_ADDRESS, true, null, null));
+    complianceService.stubScreeningForAnyExchange(com.cryptoswap.compliance.api.model.Asset.ETH, RETURN_ADDRESS,
+      Decision.PROCEED);
+    custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.ETH, AssetCode.ETH, new BigDecimal("0.001")));
+    orderReturn(created);
+    var request = extra.transferRequest(created, referenceOf(created, transferId, "RETURN:1"));
+    helper.publishTransferResult(completed(request, "0xreturn", new BigDecimal("0.0004"), AssetCode.ETH));
+    helper.publishPosted(extra.posting(created, referenceOf(created, transferId, "RETURNED:1")));
+    await().atMost(PATIENCE).until(() -> ops(created).extraDeposits().getFirst().status(),
+      status -> status == ExtraDepositStatus.RETURN_POSTING_COMPLETED);
+    var origin = referenceOf(created, transferId, "DROPPED");
+    otherServices.send(CustodyTopics.DEPOSIT_DROPPED_NOTIFICATIONS, created.exchangeId().toString(),
+      objectMapper.writeValueAsString(new DepositDroppedNotification(created.exchangeId(), created.depositAddress(),
+        transferId, "0xextra", AssetCode.ETH, new BigDecimal("0.2"), Instant.now())));
+    var pending = await().atMost(PATIENCE).until(() -> writeOffOf(origin), Optional::isPresent).orElseThrow();
+    var postedBeforeApproval = extra.postingsNamed(created, pending.id().toString(), Duration.ofSeconds(3));
+
+    // when
+    approve(pending.id());
+
+    // then
+    assertThat(pending.status()).isEqualTo(WriteOffStatus.PENDING);
+    assertThat(postedBeforeApproval).isEmpty();
+    var posting = extra.posting(created, pending.id() + ":WRITE_OFF_POSTING_TRIGGERED");
+    assertThat(posting.entries()).usingRecursiveComparison()
+      .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+      .isEqualTo(List.of(debit(Account.LOSSES, Asset.ETH, "0.2"), credit(Account.CUSTODY, Asset.ETH, "0.2")));
+    helper.publishPosted(posting);
+    await().atMost(PATIENCE).until(() -> writeOffOf(origin).orElseThrow().status(),
+      status -> status == WriteOffStatus.POSTING_COMPLETED);
+    assertThat(ops(created).extraDeposits().getFirst().status()).isEqualTo(ExtraDepositStatus.RETURN_POSTING_COMPLETED);
   }
 
   @Test
@@ -535,5 +582,31 @@ class ExtraDepositBusinessTest extends BusinessTest {
       .GET().build(), HttpResponse.BodyHandlers.ofString());
     assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
     return objectMapper.readValue(response.body(), OpsExchangeResponse.class);
+  }
+
+  private Optional<WriteOffResponse> writeOffOf(String origin) throws IOException, InterruptedException {
+    var response = http.send(HttpRequest.newBuilder(URI.create(serviceUrl + OpsRoutes.WRITE_OFFS + "?size=100"))
+      .header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY))
+      .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
+      .GET().build(), HttpResponse.BodyHandlers.ofString());
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+    return objectMapper.readValue(response.body(), WriteOffPage.class).content().stream()
+      .filter(writeOff -> writeOff.origin().equals(origin)).findFirst();
+  }
+
+  private record WriteOffPage(List<WriteOffResponse> content) {
+  }
+
+  private void approve(UUID writeOffId) throws IOException, InterruptedException {
+    var path = OpsRoutes.APPROVE_WRITE_OFF.replace("{writeOffId}", writeOffId.toString());
+    var response = http.send(HttpRequest.newBuilder(URI.create(serviceUrl + path))
+      .header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY))
+      .header(OpsRoutes.IDEMPOTENCY_KEY_HEADER, UUID.randomUUID().toString())
+      .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+      .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
+      .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(
+        new WriteOffOrderRequest("Checked against custody"))))
+      .build(), HttpResponse.BodyHandlers.ofString());
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
   }
 }

@@ -30,6 +30,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnRequested
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
+import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffDue;
 import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffPostingRequested;
 import com.cryptoswap.exchange.infrastructure.stream.mapper.ExchangeEventMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.ApprovalSignalEntry;
@@ -115,6 +116,7 @@ class OutboxEventPublisher implements EventPublisher<StateChangedEvent> {
       case ExtraDepositReturnRequested requested -> outbox.schedule(mapper.toTransferRequest(requested),
         requested.publicId().toString());
       case WriteOffPostingRequested requested -> outbox.schedule(mapper.toPostingRequest(requested), requested.key());
+      case WriteOffDue due -> outbox.schedule(WriteOffDueEntry.of(due.writeOff()), due.key());
       default -> throw new IllegalArgumentException("No outbox entry for " + event.getClass().getSimpleName());
     }
   }

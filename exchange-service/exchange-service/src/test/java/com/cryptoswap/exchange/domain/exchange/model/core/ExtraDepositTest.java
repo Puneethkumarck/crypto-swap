@@ -15,6 +15,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_T
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.wrongAssetSeen;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_DELAY;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_TIMEOUT;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.extraDepositDropLoss;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -2468,6 +2469,82 @@ class ExtraDepositTest {
       assertThat(withStatus(ExtraDepositTest.posted(), ExtraDeposit.Status.CLOSED).restartsTheCooldown()).isFalse();
       assertThat(withStatus(posted(cryptoAmount("0.0001", Asset.BTC)), ExtraDeposit.Status.CLOSED)
         .restartsTheCooldown()).isFalse();
+    }
+  }
+
+  @Nested
+  class WhenDroppedAfterItsReturn {
+
+    private ExtraDeposit returned() {
+      var triggered = returnTriggered();
+      return last(triggered, triggered.transferSteps(PREFIX + ":RETURN:1",
+        new TransferResult(TransferOutcome.COMPLETED, RETURN_HASH, null), SOME_DEPOSIT_CLOCK));
+    }
+
+    private ExtraDeposit dropped(ExtraDeposit deposit) {
+      return last(deposit, deposit.droppedSteps(SOME_DEPOSIT_CLOCK));
+    }
+
+    @Test
+    void shouldOweAWriteOffOfTheDepositCreditingCustodyOnceTheReturnWentOut() {
+      // given
+      var dropped = dropped(returned());
+      var expected = extraDepositDropLoss(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, eth("1.25"));
+
+      // when
+      var actual = dropped.dropLoss();
+
+      // then
+      assertThat(actual).contains(expected);
+    }
+
+    @Test
+    void shouldOweTheSameWriteOffWhenTheReturnCompletesAfterTheDrop() {
+      // given
+      var droppedInFlight = dropped(returnTriggered());
+      var completed = last(droppedInFlight, droppedInFlight.transferSteps(PREFIX + ":RETURN:1",
+        new TransferResult(TransferOutcome.COMPLETED, RETURN_HASH, null), SOME_DEPOSIT_CLOCK));
+
+      // when
+      var actual = completed.dropLoss();
+
+      // then
+      assertThat(actual).contains(extraDepositDropLoss(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, eth("1.25")));
+    }
+
+    @Test
+    void shouldOweNothingForAReturnStillInFlight() {
+      // given
+      var droppedInFlight = dropped(returnTriggered());
+
+      // when
+      var actual = droppedInFlight.dropLoss();
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldOweNothingForAFailedReturn() {
+      // given
+      var droppedInFlight = dropped(returnTriggered());
+      var failed = last(droppedInFlight, droppedInFlight.transferSteps(PREFIX + ":RETURN:1",
+        new TransferResult(TransferOutcome.FAILED, null, null), SOME_DEPOSIT_CLOCK));
+
+      // when
+      var actual = failed.dropLoss();
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldOweNothingForAReturnWithNoDrop() {
+      // when
+      var actual = returned().dropLoss();
+
+      // then
+      assertThat(actual).isEmpty();
     }
   }
 }

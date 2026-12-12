@@ -232,11 +232,13 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.settled;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderRequested;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderSettled;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.extraDepositDropLoss;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -299,6 +301,7 @@ import com.cryptoswap.exchange.domain.exchange.model.ledger.EntrySide;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
+import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffDue;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
@@ -321,6 +324,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -5428,6 +5432,132 @@ class ExchangeCommandHandlerTest {
 
       // then
       then(exchanges).should(times(1)).save(posted);
+    }
+
+    private Exchange returned() {
+      var triggered = returnTriggered();
+      return last(triggered, triggered.extraDepositTransferSteps(EXTRA_TRANSFER_ID, awaited(triggered),
+        new TransferResult(TransferOutcome.COMPLETED, "0xreturn", null), SOME_DEPOSIT_CLOCK));
+    }
+
+    private WriteOffDue dropLossOf(Exchange exchange) {
+      return new WriteOffDue(SOME_EXCHANGE_ID, extraDepositDropLoss(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
+        exchange.requireExtraDeposit(EXTRA_TRANSFER_ID).amount()));
+    }
+
+    private List<StateChangedEvent> published() {
+      var events = ArgumentCaptor.forClass(StateChangedEvent.class);
+      then(eventPublisher).should(atLeast(0)).publish(events.capture());
+      return events.getAllValues();
+    }
+
+    @Test
+    void shouldRecordTheWriteOffOfADropAfterTheReturnWentOutAndRequestNoPosting(CapturedOutput output) {
+      // given
+      var returned = returned();
+      var dropped = last(returned, returned.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(returned));
+      given(exchanges.save(dropped)).willReturn(dropped);
+
+      // when
+      handlerAt(SOME_DEPOSIT_CLOCK).dropExtraDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+      // then
+      then(exchanges).should().save(dropped);
+      assertThat(published()).filteredOn(WriteOffDue.class::isInstance).containsExactly(dropLossOf(dropped));
+      assertThat(published()).noneMatch(ExtraDepositPostingRequested.class::isInstance);
+      assertThat(output.getAll()).containsPattern("ERROR .*Extra deposit dropped after its return was sent; a "
+        + "write-off of its loss is recorded for an operator's approval exchangeId=" + SOME_EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldChangeNothingForADropOfAReturnedRecordReportedAgain() {
+      // given
+      var returned = returned();
+      var dropped = last(returned, returned.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(dropped));
+
+      // when
+      handlerAt(SOME_DEPOSIT_CLOCK).dropExtraDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRecordTheWriteOffWhenTheReturnCompletesAfterTheDrop() {
+      // given
+      var triggered = returnTriggered();
+      var reference = awaited(triggered);
+      var dropped = last(triggered, triggered.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+      var result = new TransferResult(TransferOutcome.COMPLETED, "0xreturn", null);
+      var completed = last(dropped, dropped.extraDepositTransferSteps(EXTRA_TRANSFER_ID, reference, result,
+        SOME_DEPOSIT_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(dropped));
+      given(exchanges.save(completed)).willReturn(completed);
+
+      // when
+      handlerAt(SOME_DEPOSIT_CLOCK).applyExtraDepositTransfer(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference, result);
+
+      // then
+      then(exchanges).should().save(completed);
+      assertThat(published()).filteredOn(WriteOffDue.class::isInstance).containsExactly(dropLossOf(completed));
+    }
+
+    @Test
+    void shouldChangeNothingForAReturnResultAppliedAgainToADroppedRecord() {
+      // given
+      var triggered = returnTriggered();
+      var reference = awaited(triggered);
+      var dropped = last(triggered, triggered.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+      var result = new TransferResult(TransferOutcome.COMPLETED, "0xreturn", null);
+      var completed = last(dropped, dropped.extraDepositTransferSteps(EXTRA_TRANSFER_ID, reference, result,
+        SOME_DEPOSIT_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(completed));
+
+      // when
+      handlerAt(SOME_DEPOSIT_CLOCK).applyExtraDepositTransfer(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference, result);
+
+      // then
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRecordNoWriteOffForADropWhileTheReturnIsInFlight() {
+      // given
+      var triggered = returnTriggered();
+      var dropped = last(triggered, triggered.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(triggered));
+      given(exchanges.save(dropped)).willReturn(dropped);
+
+      // when
+      handlerAt(SOME_DEPOSIT_CLOCK).dropExtraDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+      // then
+      then(exchanges).should().save(dropped);
+      assertThat(published()).noneMatch(WriteOffDue.class::isInstance);
+    }
+
+    @Test
+    void shouldRecordNoWriteOffForAReturnThatFailsAfterTheDrop() {
+      // given
+      var triggered = returnTriggered();
+      var reference = awaited(triggered);
+      var dropped = last(triggered, triggered.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+      var result = new TransferResult(TransferOutcome.FAILED, null, null);
+      var failed = last(dropped, dropped.extraDepositTransferSteps(EXTRA_TRANSFER_ID, reference, result,
+        SOME_DEPOSIT_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(dropped));
+      given(exchanges.save(failed)).willReturn(failed);
+
+      // when
+      handlerAt(SOME_DEPOSIT_CLOCK).applyExtraDepositTransfer(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference, result);
+
+      // then
+      then(exchanges).should().save(failed);
+      assertThat(published()).noneMatch(WriteOffDue.class::isInstance);
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.infrastructure.stream;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.domain.exchange.ExchangeWorkflowSignals;
 import com.cryptoswap.exchange.domain.exchange.ExtraDepositWorkflowSignals;
+import com.cryptoswap.exchange.domain.writeoff.WriteOffCommandHandler;
 import com.cryptoswap.exchange.infrastructure.workflow.ApprovalSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
 import com.cryptoswap.exchange.infrastructure.workflow.ExtraDepositSignalEntry;
@@ -37,6 +38,7 @@ class ExchangeOutboxHandler {
   private final TemporalWorkflowStarter workflowStarter;
   private final ExchangeWorkflowSignals workflowSignals;
   private final ExtraDepositWorkflowSignals extraDepositSignals;
+  private final WriteOffCommandHandler writeOffs;
   private final StreamBridge streamBridge;
   private final EventRouting routing;
   private final JsonMapper jsonMapper;
@@ -62,6 +64,10 @@ class ExchangeOutboxHandler {
     }
     if (payload instanceof ExtraDepositSignalEntry changed) {
       extraDepositSignals.changed(changed.exchangeId(), changed.transferId());
+      return;
+    }
+    if (payload instanceof WriteOffDueEntry due) {
+      writeOffs.record(due.toCommand());
       return;
     }
     if (payload instanceof RecoverySignalEntry ordered) {

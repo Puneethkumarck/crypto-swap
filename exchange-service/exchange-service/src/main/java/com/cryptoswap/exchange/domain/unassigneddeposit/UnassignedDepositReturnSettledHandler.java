@@ -7,6 +7,7 @@ import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.UnassignedDepositChangeResult;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnSettled;
+import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffDue;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import java.time.Clock;
@@ -56,5 +57,10 @@ public class UnassignedDepositReturnSettledHandler implements EventHandler<Unass
     results.forEach(result -> publisher.publish(result.event()));
     log.info("Unassigned deposit status changed publicId={} from={} to={}", deposit.publicId(),
       deposit.getCurrentState(), last.getCurrentState());
+    last.dropLoss().ifPresent(loss -> {
+      publisher.publish(new WriteOffDue(deposit.publicId(), loss));
+      log.error("Unassigned deposit returned after its transfer was dropped; a write-off of its loss is recorded "
+        + "for an operator's approval publicId={} origin={}", deposit.publicId(), loss.origin());
+    });
   }
 }

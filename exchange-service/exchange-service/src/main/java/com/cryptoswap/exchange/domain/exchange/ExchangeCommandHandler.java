@@ -53,6 +53,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueReturnTransfer;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
+import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffDue;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import java.time.Clock;
@@ -149,9 +150,17 @@ public class ExchangeCommandHandler {
     }
     var saved = save(exchange, changes);
     var record = saved.requireExtraDeposit(transferId);
+    var loss = record.dropLoss();
+    if (loss.isPresent()) {
+      eventPublisher.publish(new WriteOffDue(exchangeId, loss.get()));
+      log.error("Extra deposit dropped after its return was sent; a write-off of its loss is recorded for an "
+        + "operator's approval exchangeId={} transferId={} status={} origin={}", exchangeId, transferId,
+        record.getCurrentState(), loss.get().origin());
+      return;
+    }
     if (record.returnWasSent()) {
-      log.error("Extra deposit dropped after its return was sent; an operator must reconcile it exchangeId={} "
-        + "transferId={} status={}", exchangeId, transferId, record.getCurrentState());
+      log.error("Extra deposit dropped while its return is in flight; a completed return is written off, a failed "
+        + "one reversed exchangeId={} transferId={} status={}", exchangeId, transferId, record.getCurrentState());
       return;
     }
     if (record.wasClosed() && record.getCurrentState() == ExtraDeposit.Status.DROP_POSTING_TRIGGERED) {
@@ -358,6 +367,11 @@ public class ExchangeCommandHandler {
     }
     log.info("Extra deposit returned exchangeId={} transferId={} reference={} hash={}", exchangeId, transferId,
       reference, result.transactionHash());
+    saved.requireExtraDeposit(transferId).dropLoss().ifPresent(loss -> {
+      eventPublisher.publish(new WriteOffDue(exchangeId, loss));
+      log.error("Extra deposit returned after its transfer was dropped; a write-off of its loss is recorded for an "
+        + "operator's approval exchangeId={} transferId={} origin={}", exchangeId, transferId, loss.origin());
+    });
   }
 
   @Transactional

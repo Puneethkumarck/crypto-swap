@@ -5,6 +5,7 @@ import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.SOME_STAT
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.confirmingStatusChanged;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_DEPOSIT_RECEIVED_POSTING;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
@@ -69,9 +70,12 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.eth;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.placeOrderCommand;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderPosting;
 import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.APPROVAL;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.WRITE_OFF_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.WRITE_OFF_DEPOSIT_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.extraDepositDropLoss;
 import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.pendingWriteOff;
 import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.pendingWriteOffOfADepositNoExchangeHolds;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.unassignedDepositDropLoss;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -110,6 +114,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnRequested
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
+import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffDue;
 import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffPostingRequested;
 import com.cryptoswap.exchange.infrastructure.stream.mapper.ExchangeEventMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.ApprovalSignalEntry;
@@ -505,6 +510,30 @@ class OutboxEventPublisherTest {
 
   private static PostingEntry btcEntry(Account account, Side side, String amount) {
     return new PostingEntry(account, side, com.cryptoswap.ledger.api.model.Asset.BTC, new BigDecimal(amount));
+  }
+
+  @Test
+  void shouldScheduleADueWriteOffKeyedByItsExchange() {
+    // given
+    var loss = extraDepositDropLoss(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, WRITE_OFF_AMOUNT);
+
+    // when
+    publisher.publish(new WriteOffDue(SOME_EXCHANGE_ID, loss));
+
+    // then
+    then(outbox).should().schedule(WriteOffDueEntry.of(loss), SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldScheduleADueWriteOffKeyedByItsDepositAddressWhenNoExchangeHoldsIt() {
+    // given
+    var loss = unassignedDepositDropLoss(SOME_TRANSFER_ID, WRITE_OFF_DEPOSIT_ADDRESS, WRITE_OFF_AMOUNT);
+
+    // when
+    publisher.publish(new WriteOffDue(UUID.randomUUID(), loss));
+
+    // then
+    then(outbox).should().schedule(WriteOffDueEntry.of(loss), WRITE_OFF_DEPOSIT_ADDRESS);
   }
 
   @Test
