@@ -57,7 +57,7 @@ The Guest's own address that receives the coins bought for their Exchange.
 _Avoid_: Destination, payout address, withdrawal address
 
 **Refund Address**:
-The Guest's address for returning their deposit when an Exchange cannot complete; given at creation or later through the refund form.
+The Guest's address for returning their deposit when an Exchange cannot complete; given at creation or later through the refund form. It is screened again before each refund is sent; one that screening does not clear waits for an operator, who may give another.
 _Avoid_: Return address
 
 **Venue**:
