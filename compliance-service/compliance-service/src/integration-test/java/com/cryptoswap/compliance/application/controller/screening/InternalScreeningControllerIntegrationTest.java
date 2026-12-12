@@ -143,7 +143,7 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
   }
 
   @Test
-  void shouldRefuseAReferenceOfAnUnassignedDepositReusedForAnotherDeposit() throws Exception {
+  void shouldRefuseAReferenceOfAnUnassignedDepositReusedForAnotherDepositOrAnExchange() throws Exception {
     // given
     var depositId = UUID.randomUUID();
     var request = RecipientAddressScreeningRequest.forUnassignedDeposit(depositId, Asset.BTC, SOME_BTC_ADDRESS,
@@ -153,11 +153,14 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
     screen(objectMapper.writeValueAsString(request));
 
     // when
-    var result = screen(objectMapper.writeValueAsString(request.toBuilder().unassignedDepositId(UUID.randomUUID())
-      .build()));
+    var forAnotherDeposit = screen(objectMapper.writeValueAsString(request.toBuilder()
+      .unassignedDepositId(UUID.randomUUID()).build()));
+    var forAnExchange = screen(objectMapper.writeValueAsString(request.toBuilder().unassignedDepositId(null)
+      .exchangeId(UUID.randomUUID()).build()));
 
     // then
-    assertThat(result.getResponse().getStatus()).isEqualTo(422);
+    assertThat(List.of(forAnotherDeposit.getResponse().getStatus(), forAnExchange.getResponse().getStatus()))
+      .containsExactly(422, 422);
     diditStubs.verifyWalletScreeningCalls(1, new WalletScreeningRequest(SOME_BTC_ADDRESS, "BTC"));
   }
 

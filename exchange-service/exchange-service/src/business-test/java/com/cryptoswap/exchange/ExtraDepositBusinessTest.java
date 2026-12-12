@@ -32,8 +32,11 @@ import com.cryptoswap.exchange.api.model.ExtraDepositCloseRequest;
 import com.cryptoswap.exchange.api.model.ExtraDepositRetryRequest;
 import com.cryptoswap.exchange.api.model.ExtraDepositReturnRequest;
 import com.cryptoswap.exchange.api.model.ExtraDepositStatus;
+import com.cryptoswap.exchange.api.model.OperatorActionResponse;
+import com.cryptoswap.exchange.api.model.OperatorActionType;
 import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsRoutes;
+import com.cryptoswap.exchange.api.model.SubjectType;
 import com.cryptoswap.exchange.api.model.VerifyingReason;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.common.ExchangeBusinessTestHelper;
@@ -174,6 +177,9 @@ class ExtraDepositBusinessTest extends BusinessTest {
     assertThat(objectMapper.readValue(refused.body(), ApiError.class).code()).isEqualTo("CSW-EXC-0049");
     assertThat(ops(created).extraDeposits().getFirst()).usingRecursiveComparison().isEqualTo(before);
     assertThat(exchangeServiceClient.exchange(created.exchangeId()).status()).isEqualTo(ExchangeStatus.VERIFYING);
+    assertThat(extra.transferRequestsWithin(created, Duration.ofSeconds(2))).isZero();
+    assertThat(actionsOn(created)).extracting(OperatorActionResponse::action)
+      .containsExactly(OperatorActionType.RETURN_DESTINATION_REFUSED);
   }
 
   @Test
@@ -430,6 +436,21 @@ class ExtraDepositBusinessTest extends BusinessTest {
     InterruptedException {
     var response = sendReturn(created, destination);
     assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+  }
+
+  private List<OperatorActionResponse> actionsOn(ExchangeResponse created) throws IOException,
+    InterruptedException {
+    var uri = URI.create(serviceUrl + OpsRoutes.OPERATOR_ACTIONS + "?subjectType=" + SubjectType.EXCHANGE.name()
+      + "&subject=" + created.exchangeId());
+    var response = http.send(HttpRequest.newBuilder(uri)
+      .header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY))
+      .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
+      .GET().build(), HttpResponse.BodyHandlers.ofString());
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+    return objectMapper.readValue(response.body(), ActionPage.class).content();
+  }
+
+  private record ActionPage(List<OperatorActionResponse> content) {
   }
 
   private HttpResponse<String> sendReturn(ExchangeResponse created, String destination) throws IOException,

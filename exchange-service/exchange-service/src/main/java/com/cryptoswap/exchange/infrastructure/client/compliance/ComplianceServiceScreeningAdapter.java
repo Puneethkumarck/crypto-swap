@@ -58,7 +58,7 @@ class ComplianceServiceScreeningAdapter implements AddressScreening {
       throw ComplianceServiceFailures.translate(e);
     }
     if (answer == null) {
-      throw DependencyUnavailableException.unusableAnswer(SERVICE, "no answer, or one without its Exchange", null);
+      throw DependencyUnavailableException.unusableAnswer(SERVICE, "no answer", null);
     }
     return answer;
   }
