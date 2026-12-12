@@ -254,6 +254,9 @@ class ExtraDepositBusinessTest extends BusinessTest {
     helper.publishPosted(extra.posting(created, referenceOf(created, transferId, "DEPOSIT:1")));
     var screening = extra.screeningRequest(created, referenceOf(created, transferId, "SCREENING:1"));
     helper.publishDecision(created, screening.reference(), Decision.PROCEED);
+    var addressScreening = extra.addressScreeningRequest(created, referenceOf(created, transferId, "ADDRESS:1"));
+    var sentBeforeTheProceed = extra.transferRequestsWithin(created, Duration.ofSeconds(2));
+    extra.publishExtraDepositRefundCleared(created, transferId);
     var request = extra.transferRequest(created, referenceOf(created, transferId, "RETURN:1"));
     helper.publishTransferResult(completed(request, "0xrefund", new BigDecimal("0.00005"), AssetCode.BTC));
     helper.publishPosted(extra.posting(created, referenceOf(created, transferId, "RETURNED:1")));
@@ -262,6 +265,8 @@ class ExtraDepositBusinessTest extends BusinessTest {
     // then
     assertThat(settled).as("the refund settles inside the first cooldown").isBefore(oldEnd);
     assertThat(screening.amount()).isEqualByComparingTo("0.01");
+    assertThat(addressScreening.address()).isEqualTo(SOME_REFUND_ADDRESS);
+    assertThat(sentBeforeTheProceed).isZero();
     assertThat(request.amount()).isEqualByComparingTo("0.0099");
     assertThat(request.destinationAddress()).isEqualTo(SOME_REFUND_ADDRESS);
     assertThat(exchangeServiceClient.exchange(created.exchangeId()).status()).isEqualTo(ExchangeStatus.EXPIRED);
@@ -409,6 +414,30 @@ class ExtraDepositBusinessTest extends BusinessTest {
       status -> status == ExtraDepositStatus.DROPPED);
     assertThat(extra.postingsNamed(created, referenceOf(created, transferId, ""), Duration.ofSeconds(3))).isEmpty();
     assertThat(exchangeServiceClient.exchange(created.exchangeId()).status()).isEqualTo(ExchangeStatus.EXPIRED);
+  }
+
+  @Test
+  void shouldStopTheRefundOfADepositToAnExpiredExchangeWhenScreeningRefusesTheRefundAddress() throws Exception {
+    // given
+    givenEveryCheckPasses();
+    var created = expired();
+    var cooling = created.depositDeadline().plus(LATE_DEPOSIT_WINDOW).plusSeconds(1);
+    await().atMost(PATIENCE).until(() -> Instant.now().isAfter(cooling));
+    custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.0001")));
+    var transferId = "transfer-refused-" + UUID.randomUUID();
+    helper.publishDeposit(depositOf(created, transferId, AssetCode.BTC, "0.01", 30));
+    helper.publishPosted(extra.posting(created, referenceOf(created, transferId, "DEPOSIT:1")));
+    var screening = extra.screeningRequest(created, referenceOf(created, transferId, "SCREENING:1"));
+    helper.publishDecision(created, screening.reference(), Decision.PROCEED);
+
+    // when
+    extra.publishExtraDepositRefundDecision(created, transferId, 1, Decision.REFUSE);
+
+    // then
+    await().atMost(PATIENCE).until(() -> ops(created).extraDeposits().getFirst().status(),
+      status -> status == ExtraDepositStatus.REFUND_SCREENING_FAILED);
+    assertThat(extra.transferRequestsWithin(created, Duration.ofSeconds(2))).isZero();
+    assertThat(ops(created).extraDeposits().getFirst().retryOffered()).isTrue();
   }
 
   private void heldWhileConfirming(ExchangeResponse created, String transferId) {

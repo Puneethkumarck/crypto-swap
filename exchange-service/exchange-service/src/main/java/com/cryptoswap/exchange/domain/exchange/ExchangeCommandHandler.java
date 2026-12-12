@@ -181,10 +181,9 @@ public class ExchangeCommandHandler {
   }
 
   @Transactional
-  public ExtraDepositStep nextExtraDepositStep(UUID exchangeId, String transferId, RefundFeeQuote fee) {
+  public ExtraDepositStep nextExtraDepositStep(UUID exchangeId, String transferId) {
     var exchange = find(exchangeId);
-    var changes = stateUpdater.apply(exchange, exchange.extraDepositDueSteps(transferId, fee, addressCooldown,
-      clock));
+    var changes = stateUpdater.apply(exchange, exchange.extraDepositDueSteps(transferId, addressCooldown, clock));
     var current = changes.isEmpty() ? exchange : save(exchange, changes);
     logCooldownDepositStop(exchange, current, transferId);
     var step = current.extraDepositStep(transferId, postingTimeout, refundTimeout, screeningTimeout,
@@ -244,16 +243,21 @@ public class ExchangeCommandHandler {
 
   @Transactional
   public void applyExtraDepositScreening(UUID exchangeId, String transferId, String reference,
-    ScreeningDecision decision) {
+    ScreeningDecision decision, RefundFeeQuote fee) {
     var exchange = find(exchangeId);
     var changes = stateUpdater.apply(exchange, exchange.extraDepositScreenedSteps(transferId, reference, decision,
-      clock));
+      fee, addressCooldown, clock));
     if (changes.isEmpty()) {
       log.info("Extra deposit screening decision changes nothing exchangeId={} transferId={} reference={}",
         exchangeId, transferId, reference);
       return;
     }
-    save(exchange, changes);
+    var saved = save(exchange, changes);
+    var was = exchange.requireExtraDeposit(transferId).getCurrentState();
+    if (was == ExtraDeposit.Status.REFUND_SCREENING_TRIGGERED) {
+      logRefundScreened(exchange, saved, transferId, reference, decision);
+      return;
+    }
     if (decision != ScreeningDecision.PROCEED) {
       log.error("Screening holds or refuses the cooldown deposit, which keeps the Deposit Address; an operator must "
         + "review it exchangeId={} transferId={} reference={} decision={}", exchangeId, transferId, reference,
@@ -261,6 +265,21 @@ public class ExchangeCommandHandler {
       return;
     }
     log.info("Extra deposit screened exchangeId={} transferId={} decision={}", exchangeId, transferId, decision);
+  }
+
+  private static void logRefundScreened(Exchange before, Exchange after, String transferId, String reference,
+    ScreeningDecision decision) {
+    var exchangeId = after.publicId();
+    var now = after.requireExtraDeposit(transferId).getCurrentState();
+    if (now == ExtraDeposit.Status.REFUND_SCREENING_FAILED) {
+      log.error("Screening holds or refuses the Refund Address, so the cooldown deposit's refund is not sent; an "
+        + "operator must retry it or set another Refund Address exchangeId={} transferId={} reference={} decision={}",
+        exchangeId, transferId, reference, decision);
+      return;
+    }
+    logCooldownDepositStop(before, after, transferId);
+    log.info("Cooldown deposit's Refund Address screened, its refund goes on exchangeId={} transferId={} "
+      + "reference={} status={}", exchangeId, transferId, reference, now);
   }
 
   private static void logCooldownDepositStop(Exchange before, Exchange after, String transferId) {
@@ -274,6 +293,9 @@ public class ExchangeCommandHandler {
     switch (now) {
       case REFUND_ADDRESS_MISSING -> log.info("The cooldown deposit waits in Refund Pending for a Refund Address "
         + "exchangeId={} transferId={}", exchangeId, transferId);
+      case REFUND_SCREENING_TRIGGERED -> log.info("The Refund Address is screened before the cooldown deposit's "
+        + "refund exchangeId={} transferId={} reference={}", exchangeId, transferId,
+        deposit.awaitedReference().orElse(null));
       case HOLDING_MOVE_TRIGGERED -> log.info("The cooldown deposit is moved to the holding wallet exchangeId={} "
         + "transferId={}", exchangeId, transferId);
       case HOLDING_MOVE_FAILED -> log.error("The cooldown deposit's move to the holding wallet failed; it keeps the "

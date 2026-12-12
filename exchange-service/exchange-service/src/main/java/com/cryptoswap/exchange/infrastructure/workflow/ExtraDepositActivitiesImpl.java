@@ -39,7 +39,7 @@ class ExtraDepositActivitiesImpl implements ExtraDepositActivities {
 
   @Override
   public void applyScreening(UUID exchangeId, String transferId, ScreeningSignal result) {
-    commandHandler.applyExtraDepositScreening(exchangeId, transferId, result.reference(), result.decision());
+    stepper.applyScreening(exchangeId, transferId, result.reference(), result.decision());
   }
 
   @Override

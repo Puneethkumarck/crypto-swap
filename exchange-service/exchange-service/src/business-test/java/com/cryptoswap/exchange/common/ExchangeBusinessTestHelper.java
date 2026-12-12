@@ -121,9 +121,12 @@ public class ExchangeBusinessTestHelper {
   }
 
   public void publishRefundAddressDecision(ExchangeResponse created, int number, Decision decision) {
+    publishAddressDecision(created, refundScreeningReference(created.exchangeId(), number), decision);
+  }
+
+  public void publishAddressDecision(ExchangeResponse created, String reference, Decision decision) {
     otherServices.send(context.addressScreeningResults(), created.exchangeId().toString(),
-      objectMapper.writeValueAsString(new AddressScreeningDecision(created.exchangeId(),
-        refundScreeningReference(created.exchangeId(), number), decision)));
+      objectMapper.writeValueAsString(new AddressScreeningDecision(created.exchangeId(), reference, decision)));
   }
 
   public void publishSweepCompleted(ExchangeResponse created) {

@@ -5,12 +5,14 @@ import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refu
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 
 import com.cryptoswap.compliance.api.model.AddressScreeningDecision;
 import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.domain.exchange.ExchangeWorkflowSignals;
+import com.cryptoswap.exchange.domain.exchange.ExtraDepositResults;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import com.cryptoswap.exchange.test.KafkaTestProducer;
@@ -36,6 +38,8 @@ class AddressScreeningResultConsumerIntegrationTest extends FullContextIntegrati
 
   @MockitoSpyBean
   private ExchangeWorkflowSignals signals;
+  @MockitoSpyBean
+  private ExtraDepositResults extraDeposits;
 
   private final String kafkaBrokers;
   private final String topic;
@@ -106,6 +110,21 @@ class AddressScreeningResultConsumerIntegrationTest extends FullContextIntegrati
     assertThat(deadLetteredAndCounted(exchangeId.toString(), before)).hasSize(1);
     then(signals).should(times(5)).addressScreened(exchangeId, refundScreeningReference(exchangeId, 1),
       ScreeningDecision.PROCEED);
+  }
+
+  @Test
+  void shouldHandAnExtraDepositsDecisionToTheExtraDepositsAndNotTheExchangesWorkflow() {
+    // given
+    var exchangeId = UUID.randomUUID();
+    var reference = exchangeId + ":X0123456789:ADDRESS:1";
+
+    // when
+    send(new AddressScreeningDecision(exchangeId, reference, Decision.REFUSE));
+
+    // then
+    then(extraDeposits).should(timeout(PATIENCE.toMillis())).screeningResult(exchangeId, reference,
+      ScreeningDecision.REFUSE);
+    then(signals).shouldHaveNoInteractions();
   }
 
   private void send(AddressScreeningDecision result) {

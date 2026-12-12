@@ -7,12 +7,15 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHAN
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.SOME_COOLDOWN_REFUND_FEE;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownRefundScreeningReference;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownReview;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownScreeningReference;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withAddressForMovedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withHeldCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withMoveFailedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withMovedCooldownDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withRefundScreeningCooldownDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withRefundScreeningMovedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreenedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreeningCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withWaitingCooldownDeposit;
@@ -31,6 +34,8 @@ import java.util.Objects;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -49,23 +54,23 @@ class ExtraDepositStepperTest {
   private ExtraDepositStepper stepper;
 
   @Test
-  void shouldReadTheFeeBeforeRefundingAScreenedBtcCooldownDeposit() {
+  void shouldReadNoFeeBeforeScreeningTheRefundAddressOfAScreenedDeposit() {
     // given
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID))
       .willReturn(Optional.of(withScreenedCooldownDeposit(finishedCoolingExchange())));
-    given(refundFees.refundFeeOf(Asset.BTC)).willReturn(SOME_COOLDOWN_REFUND_FEE);
-    given(commandHandler.nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
-      RefundFeeQuote.of(SOME_COOLDOWN_REFUND_FEE))).willReturn(ExtraDepositStep.WAITING_FOR_A_CHANGE);
+    given(commandHandler.nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID))
+      .willReturn(ExtraDepositStep.WAITING_FOR_A_CHANGE);
 
     // when
     var actual = stepper.next(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
 
     // then
     assertThat(actual).isEqualTo(ExtraDepositStep.WAITING_FOR_A_CHANGE);
+    then(refundFees).shouldHaveNoInteractions();
   }
 
   @Test
-  void shouldReadTheFeeBeforeRefundingAHeldDepositAfterReview() {
+  void shouldReadNoFeeBeforeScreeningTheRefundAddressOfAHeldDepositAfterReview() {
     // given
     var held = withHeldCooldownDeposit(finishedCoolingExchange(), ScreeningDecision.HOLD);
     var decided = new ExchangeStateUpdater().apply(held, held.reviewCooldownDepositSteps(EXTRA_TRANSFER_ID,
@@ -74,15 +79,82 @@ class ExtraDepositStepperTest {
       SOME_COOLDOWN_START_CLOCK))
       .getLast().exchange();
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(decided));
-    given(refundFees.refundFeeOf(Asset.BTC)).willReturn(SOME_COOLDOWN_REFUND_FEE);
-    given(commandHandler.nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
-      RefundFeeQuote.of(SOME_COOLDOWN_REFUND_FEE))).willReturn(ExtraDepositStep.WAITING_FOR_A_CHANGE);
+    given(commandHandler.nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID))
+      .willReturn(ExtraDepositStep.WAITING_FOR_A_CHANGE);
 
     // when
     var actual = stepper.next(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
 
     // then
     assertThat(actual).isEqualTo(ExtraDepositStep.WAITING_FOR_A_CHANGE);
+    then(refundFees).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldReadTheFeeBeforeApplyingAProceedForTheRefundAddress() {
+    // given
+    var screening = withRefundScreeningCooldownDeposit(finishedCoolingExchange());
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screening));
+    given(refundFees.refundFeeOf(Asset.BTC)).willReturn(SOME_COOLDOWN_REFUND_FEE);
+
+    // when
+    stepper.applyScreening(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, cooldownRefundScreeningReference(screening, 1),
+      ScreeningDecision.PROCEED);
+
+    // then
+    then(commandHandler).should().applyExtraDepositScreening(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
+      cooldownRefundScreeningReference(screening, 1), ScreeningDecision.PROCEED,
+      RefundFeeQuote.of(SOME_COOLDOWN_REFUND_FEE));
+  }
+
+  @Test
+  void shouldReadTheClaimFeeBeforeApplyingAProceedForADepositInTheHoldingWallet() {
+    // given
+    var screening = withRefundScreeningMovedCooldownDeposit(expiredCoolingExchangeWithoutRefundAddress());
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screening));
+    given(refundFees.refundFeeOf(Asset.BTC)).willReturn(SOME_COOLDOWN_REFUND_FEE);
+
+    // when
+    stepper.applyScreening(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, cooldownRefundScreeningReference(screening, 1),
+      ScreeningDecision.PROCEED);
+
+    // then
+    then(commandHandler).should().applyExtraDepositScreening(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
+      cooldownRefundScreeningReference(screening, 1), ScreeningDecision.PROCEED,
+      RefundFeeQuote.of(SOME_COOLDOWN_REFUND_FEE));
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = ScreeningDecision.class, names = {"HOLD", "REFUSE"})
+  void shouldReadNoFeeForAnyOtherDecision(ScreeningDecision decision) {
+    // given
+    var screening = withRefundScreeningCooldownDeposit(finishedCoolingExchange());
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screening));
+
+    // when
+    stepper.applyScreening(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, cooldownRefundScreeningReference(screening, 1),
+      decision);
+
+    // then
+    then(refundFees).shouldHaveNoInteractions();
+    then(commandHandler).should().applyExtraDepositScreening(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
+      cooldownRefundScreeningReference(screening, 1), decision, RefundFeeQuote.NOT_READ);
+  }
+
+  @Test
+  void shouldReadNoFeeForAProceedOnAReferenceNotAwaited() {
+    // given
+    var screening = withRefundScreeningCooldownDeposit(finishedCoolingExchange());
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screening));
+
+    // when
+    stepper.applyScreening(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, cooldownRefundScreeningReference(screening, 2),
+      ScreeningDecision.PROCEED);
+
+    // then
+    then(refundFees).shouldHaveNoInteractions();
+    then(commandHandler).should().applyExtraDepositScreening(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
+      cooldownRefundScreeningReference(screening, 2), ScreeningDecision.PROCEED, RefundFeeQuote.NOT_READ);
   }
 
   @Test
@@ -93,7 +165,7 @@ class ExtraDepositStepperTest {
       Optional.of(withMoveFailedCooldownDeposit(cooling)), Optional.of(withWaitingCooldownDeposit(cooling)),
       Optional.of(withWaitingCooldownDeposit(cooling)));
     var moveDue = ExtraDepositStep.waitingUntil(SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK.instant());
-    given(commandHandler.nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ))
+    given(commandHandler.nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID))
       .willReturn(ExtraDepositStep.WAITING_FOR_A_CHANGE, moveDue);
 
     // when
@@ -106,31 +178,35 @@ class ExtraDepositStepperTest {
   @Test
   void shouldAnswerAnUnusableFeeAsRefused() {
     // given
-    given(exchanges.findByPublicId(SOME_EXCHANGE_ID))
-      .willReturn(Optional.of(withScreenedCooldownDeposit(finishedCoolingExchange())));
+    var screening = withRefundScreeningCooldownDeposit(finishedCoolingExchange());
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screening));
     given(refundFees.refundFeeOf(Asset.BTC)).willThrow(DependencyRefusedException.unusableAnswer("custody-service",
       "no fee", null));
 
     // when
-    stepper.next(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+    stepper.applyScreening(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, cooldownRefundScreeningReference(screening, 1),
+      ScreeningDecision.PROCEED);
 
     // then
-    then(commandHandler).should().nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, RefundFeeQuote.REFUSED);
+    then(commandHandler).should().applyExtraDepositScreening(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
+      cooldownRefundScreeningReference(screening, 1), ScreeningDecision.PROCEED, RefundFeeQuote.REFUSED);
   }
 
   @Test
   void shouldAnswerAnUnavailableFeeReadAsRefusedSoAnOperatorCanAct() {
     // given
-    given(exchanges.findByPublicId(SOME_EXCHANGE_ID))
-      .willReturn(Optional.of(withScreenedCooldownDeposit(finishedCoolingExchange())));
+    var screening = withRefundScreeningCooldownDeposit(finishedCoolingExchange());
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screening));
     given(refundFees.refundFeeOf(Asset.BTC)).willThrow(DependencyUnavailableException.of("custody-service", 503,
       new IllegalStateException("down")));
 
     // when
-    stepper.next(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+    stepper.applyScreening(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, cooldownRefundScreeningReference(screening, 1),
+      ScreeningDecision.PROCEED);
 
     // then
-    then(commandHandler).should().nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, RefundFeeQuote.REFUSED);
+    then(commandHandler).should().applyExtraDepositScreening(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
+      cooldownRefundScreeningReference(screening, 1), ScreeningDecision.PROCEED, RefundFeeQuote.REFUSED);
   }
 
   @Test
@@ -144,7 +220,7 @@ class ExtraDepositStepperTest {
 
     // then
     then(refundFees).shouldHaveNoInteractions();
-    then(commandHandler).should().nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ);
+    then(commandHandler).should().nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
   }
 
   @Test
@@ -194,17 +270,16 @@ class ExtraDepositStepperTest {
   }
 
   @Test
-  void shouldReadTheClaimFeeWhenAnAddressIsOnFileForADepositInTheHoldingWallet() {
+  void shouldReadNoClaimFeeBeforeScreeningTheAddressOfADepositInTheHoldingWallet() {
     // given
     var addressed = withAddressForMovedCooldownDeposit(expiredCoolingExchangeWithoutRefundAddress());
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(addressed));
-    given(refundFees.refundFeeOf(Asset.BTC)).willReturn(SOME_COOLDOWN_REFUND_FEE);
 
     // when
     stepper.next(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
 
     // then
-    then(commandHandler).should().nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
-      RefundFeeQuote.of(SOME_COOLDOWN_REFUND_FEE));
+    then(refundFees).shouldHaveNoInteractions();
+    then(commandHandler).should().nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
   }
 }

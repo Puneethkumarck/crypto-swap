@@ -189,6 +189,10 @@ public interface ExchangeEntityMapper {
   }
 
   default @Nullable RefundScreeningJson toJson(@Nullable RefundScreening screening) {
+    return refundScreeningJsonOf(screening);
+  }
+
+  private static @Nullable RefundScreeningJson refundScreeningJsonOf(@Nullable RefundScreening screening) {
     if (screening == null) {
       return null;
     }
@@ -197,6 +201,10 @@ public interface ExchangeEntityMapper {
   }
 
   default @Nullable RefundScreening toRefundScreening(@Nullable RefundScreeningJson json) {
+    return refundScreeningOf(json);
+  }
+
+  private static @Nullable RefundScreening refundScreeningOf(@Nullable RefundScreeningJson json) {
     if (json == null) {
       return null;
     }
@@ -452,6 +460,7 @@ public interface ExchangeEntityMapper {
     row.setAwaitingAddressSince(deposit.awaitingAddressSince());
     row.setHoldingMove(toJson(deposit.holdingMove()));
     row.setHoldingRefund(toJson(deposit.holdingRefund()));
+    row.setRefundScreening(refundScreeningJsonOf(deposit.refundScreening()));
     row.setReviewActions(deposit.reviewActions().stream()
       .map(action -> new CooldownReviewActionJson(action.kind(), action.idempotencyKey(), action.reason(),
         action.operator(), action.screeningReference(), action.rescreened(),
@@ -480,7 +489,7 @@ public interface ExchangeEntityMapper {
           json.reportMadeAt() == null ? null : Instant.parse(json.reportMadeAt()), Instant.parse(json.at())))
         .toList(),
       row.getHeldOn(), row.getAwaitingAddressSince(), toHoldingTransfer(row.getHoldingMove()),
-      toHoldingTransfer(row.getHoldingRefund()));
+      toHoldingTransfer(row.getHoldingRefund()), refundScreeningOf(row.getRefundScreening()));
   }
 
   private static @Nullable ExtraDepositHoldingTransferJson toJson(@Nullable ExtraDepositHoldingTransfer sent) {

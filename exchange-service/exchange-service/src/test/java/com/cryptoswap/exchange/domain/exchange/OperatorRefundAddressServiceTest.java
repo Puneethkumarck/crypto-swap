@@ -1,7 +1,10 @@
 package com.cryptoswap.exchange.domain.exchange;
 
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.refundScreened;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withRefundScreeningCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
@@ -21,6 +24,7 @@ import com.cryptoswap.exchange.domain.exceptions.InvalidAddressException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotSettableException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressRefusedException;
 import com.cryptoswap.exchange.domain.exchange.model.core.AddressVerdict;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundFeeQuote;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningReferences;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningReferences.RefundAddressSource;
@@ -146,6 +150,38 @@ class OperatorRefundAddressServiceTest {
 
     // then
     assertThat(actual).isEqualTo(set);
+  }
+
+  @Test
+  void shouldSetAnotherAddressOnceTheRefundScreeningOfACooldownDepositStopped() {
+    // given
+    var stopped = refundScreened(withRefundScreeningCooldownDeposit(finishedCoolingExchange()),
+      ScreeningDecision.REFUSE, RefundFeeQuote.NOT_READ);
+    var set = stopped.setRefundAddress(SOME_REFUND_ADDRESS_ORDER).exchange();
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(stopped));
+    given(addressValidator.validate(Asset.BTC, OTHER_REFUND_ADDRESS)).willReturn(AddressVerdict.VALID);
+    given(addressScreening.screen(OPERATOR_REFERENCE, SOME_EXCHANGE_ID, Asset.BTC, OTHER_REFUND_ADDRESS))
+      .willReturn(ScreeningDecision.PROCEED);
+    given(commandHandler.setRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS_ORDER, ALICE_USER)).willReturn(set);
+
+    // when
+    var actual = service.set(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS_ORDER, ALICE_USER);
+
+    // then
+    assertThat(actual).isEqualTo(set);
+  }
+
+  @Test
+  void shouldRefuseAnotherAddressWhileTheRefundAddressOfACooldownDepositIsBeingScreened() {
+    // given
+    var screening = withRefundScreeningCooldownDeposit(finishedCoolingExchange());
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screening));
+
+    // when / then
+    assertThatThrownBy(() -> service.set(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS_ORDER, ALICE_USER))
+      .isInstanceOf(RefundAddressNotSettableException.class);
+    then(addressValidator).shouldHaveNoInteractions();
+    then(commandHandler).shouldHaveNoInteractions();
   }
 
   @Test

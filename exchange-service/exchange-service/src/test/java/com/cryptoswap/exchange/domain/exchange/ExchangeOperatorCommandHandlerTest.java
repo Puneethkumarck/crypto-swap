@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange.domain.exchange;
 
 import static com.cryptoswap.exchange.test.TestUtils.argThatIsEqualIgnoringTimestampsAnd;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_ADDRESS_COOLDOWN;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_COOLDOWN_END_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_COOLDOWN_START_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.expiredCoolingExchangeWithoutRefundAddress;
@@ -78,6 +79,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrderKind;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundFeeQuote;
 import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
@@ -865,7 +867,8 @@ class ExchangeOperatorCommandHandlerTest {
         SOME_ACTION_CLOCK)).getLast().exchange();
       var secondReference = again.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
       var heldAgain = updater.apply(again, again.extraDepositScreenedSteps(EXTRA_TRANSFER_ID, secondReference,
-        ScreeningDecision.HOLD, SOME_ACTION_CLOCK)).getLast().exchange();
+        ScreeningDecision.HOLD, RefundFeeQuote.NOT_READ, SOME_ADDRESS_COOLDOWN, SOME_ACTION_CLOCK)).getLast()
+        .exchange();
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(heldAgain));
 
       // when / then

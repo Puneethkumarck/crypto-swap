@@ -95,4 +95,8 @@ public class ExtraDepositEmbeddable {
   @JdbcTypeCode(SqlTypes.JSON)
   @Column(name = "holding_refund")
   private @Nullable ExtraDepositHoldingTransferJson holdingRefund;
+
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(name = "refund_screening")
+  private @Nullable RefundScreeningJson refundScreening;
 }
