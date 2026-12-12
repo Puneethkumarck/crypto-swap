@@ -492,3 +492,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### Stage with `git add -u` or named paths, never `git add -A`
 
 #180, 2026-12-12. The checkout holds untracked local files that are not the repo's, such as `.claude/hooks/jev-gate.py` and its `__pycache__`, and `.gitignore` does not cover them. `git add -A` committed and pushed them with a feature commit. Stage tracked changes with `git add -u` and new files by path, and read `git status --porcelain` before each commit.
+
+### `ExtraDepositBusinessTest`'s restarted-cooldown test is timing-flaky
+
+#181, 2026-12-12. `shouldScreenRefundLessTheFeeAndReleaseAfterTheRestartedCooldownADepositToAnExpiredExchange` waits out a 15-second cooldown and fails now and then with a release on `custody.deposit-address-releases.v1` before the old end, when the class runs slowly. It failed in two of five runs of the class on #180 and #181, both on branches that did not touch the cooldown, and passed on the rerun. Treat a failure there as flaky the first time: rerun the class alone, then the gate once.
