@@ -4,7 +4,7 @@ A later deposit (a cooldown deposit) whose refund is stopped for an operator rea
 
 ## What Changes
 
-- The guest read's `LaterDepositResponse` gains `delayed`. It is true while the deposit's refund state is `REFUNDING` and its refund is stopped for an operator: Refund Address screening held or refused the address (`REFUND_SCREENING_FAILED`), that screening timed out (a delayed `REFUND_SCREENING_TRIGGERED`), or no usable fee estimate came back (`REFUND_UNAVAILABLE`). It is false while screening is merely awaited.
+- The guest read's `LaterDepositResponse` gains `delayed`. It is true while the deposit's refund state is `REFUNDING` and its refund is stopped for an operator: Refund Address screening held or refused the address (`REFUND_SCREENING_FAILED`), that screening timed out (a delayed `REFUND_SCREENING_TRIGGERED`), or no usable fee estimate came back: none, or one not below the deposit (`REFUND_UNAVAILABLE`). It is false while screening is merely awaited.
 - The committed OpenAPI document and the website's generated client are regenerated.
 - The status page says a delayed later deposit's refund is taking longer than usual and our team has been told, never why.
 

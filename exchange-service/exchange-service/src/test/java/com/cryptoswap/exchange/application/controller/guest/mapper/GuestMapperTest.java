@@ -70,7 +70,6 @@ import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewRelease
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.heldExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningFailedExchange;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.tuple;
 
 import com.cryptoswap.exchange.api.model.ApprovalAnswer;
 import com.cryptoswap.exchange.api.model.ApprovalDecision;
@@ -91,9 +90,11 @@ import com.cryptoswap.exchange.domain.exchange.model.core.VerifyingReason;
 import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mapstruct.factory.Mappers;
 
 class GuestMapperTest {
@@ -150,35 +151,45 @@ class GuestMapperTest {
     assertThat(actual).extracting(LaterDepositResponse::state).containsExactly(LaterDepositRefundState.ADDRESS_HELD);
   }
 
-  @Test
-  void shouldShowAStoppedLaterDepositRefundAsDelayed() {
-    // given
+  static Stream<Exchange> exchangesWithAStoppedLaterDepositRefund() {
     var screening = withRefundScreeningCooldownDeposit(finishedCoolingExchange());
     var reference = screening.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
-    var stopped = List.of(refundScreened(screening, ScreeningDecision.HOLD, RefundFeeQuote.NOT_READ),
+    var deposit = screening.requireExtraDeposit(EXTRA_TRANSFER_ID);
+    return Stream.of(refundScreened(screening, ScreeningDecision.HOLD, RefundFeeQuote.NOT_READ),
+      refundScreened(screening, ScreeningDecision.REFUSE, RefundFeeQuote.NOT_READ),
       screening.extraDepositTimedOut(EXTRA_TRANSFER_ID, reference).exchange(),
-      refundScreened(screening, ScreeningDecision.PROCEED, RefundFeeQuote.REFUSED));
+      refundScreened(screening, ScreeningDecision.PROCEED, RefundFeeQuote.REFUSED),
+      refundScreened(screening, ScreeningDecision.PROCEED, RefundFeeQuote.of(deposit.amount())));
+  }
+
+  @ParameterizedTest
+  @MethodSource("exchangesWithAStoppedLaterDepositRefund")
+  void shouldShowAStoppedLaterDepositRefundAsDelayed(Exchange stopped) {
+    // given
+    var deposit = stopped.requireExtraDeposit(EXTRA_TRANSFER_ID);
+    var expected = new LaterDepositResponse(mapper.toResponse(deposit.amount()), deposit.firstSeenAt(),
+      LaterDepositRefundState.REFUNDING, true, null, null);
 
     // when
-    var actual = stopped.stream().map(mapper::toResponse).map(ExchangeResponse::laterDeposits).toList();
+    var actual = mapper.toResponse(stopped).laterDeposits();
 
     // then
-    assertThat(actual).allSatisfy(deposits -> assertThat(deposits)
-      .extracting(LaterDepositResponse::state, LaterDepositResponse::delayed)
-      .containsExactly(tuple(LaterDepositRefundState.REFUNDING, true)));
+    assertThat(actual).containsExactly(expected);
   }
 
   @Test
   void shouldNotShowALaterDepositRefundAsDelayedWhileItsScreeningIsAwaited() {
     // given
     var screening = withRefundScreeningCooldownDeposit(finishedCoolingExchange());
+    var deposit = screening.requireExtraDeposit(EXTRA_TRANSFER_ID);
+    var expected = new LaterDepositResponse(mapper.toResponse(deposit.amount()), deposit.firstSeenAt(),
+      LaterDepositRefundState.REFUNDING, false, null, null);
 
     // when
     var actual = mapper.toResponse(screening).laterDeposits();
 
     // then
-    assertThat(actual).extracting(LaterDepositResponse::state, LaterDepositResponse::delayed)
-      .containsExactly(tuple(LaterDepositRefundState.REFUNDING, false));
+    assertThat(actual).containsExactly(expected);
   }
 
   @Test

@@ -902,6 +902,7 @@ describe("ExchangeStatus", () => {
       expect(line.closest("li")).toHaveTextContent(
         "0.3 BTC: Being refunded to your Refund Address. The refund is taking longer than usual. Our team has been told and is looking into it.",
       );
+      expect(line.closest("li")?.textContent).not.toMatch(/screen|refus|held|hold|fee/i);
     });
 
     it("says nothing of a delay for a later deposit that is not delayed", async () => {

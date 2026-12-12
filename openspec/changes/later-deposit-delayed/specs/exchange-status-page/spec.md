@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: The guest read lists the later deposits
-The guest read SHALL carry `laterDeposits`: each cooldown deposit of the Exchange whose Posting was requested and that is not below the minimum, oldest first, with its amount and Asset, when it was received, and its refund state: `CHECKING` while it is screened or under review (never why), `NO_REFUND_ADDRESS` while it waits for a Refund Address with none on file and none held, `ADDRESS_HELD` while the Exchange holds one for an operator, `REFUNDING` from the moment an address serves it until its refund is posted or while a move or an operator stop is under way, `REFUNDED` once its refund is posted, with the amount sent and the transaction hash, and `NOTHING_TO_REFUND` when it settled with nothing to refund. A closed or dropped deposit SHALL be left out. Each later deposit SHALL carry `delayed`, true while its refund is stopped for an operator and its refund state is `REFUNDING`: when the Refund Address screening held or refused the address, when that screening timed out, or when no usable network fee estimate came back. It SHALL be false while the screening is merely awaited, and in every other state. It SHALL never say why the refund is stopped. The list SHALL be empty, and left out of the body, when there is none.
+The guest read SHALL carry `laterDeposits`: each cooldown deposit of the Exchange whose Posting was requested and that is not below the minimum, oldest first, with its amount and Asset, when it was received, and its refund state: `CHECKING` while it is screened or under review (never why), `NO_REFUND_ADDRESS` while it waits for a Refund Address with none on file and none held, `ADDRESS_HELD` while the Exchange holds one for an operator, `REFUNDING` from the moment an address serves it until its refund is posted or while a move or an operator stop is under way, `REFUNDED` once its refund is posted, with the amount sent and the transaction hash, and `NOTHING_TO_REFUND` when it settled with nothing to refund. A closed or dropped deposit SHALL be left out. Each later deposit SHALL carry `delayed`, true while its refund is stopped for an operator and its refund state is `REFUNDING`: when the Refund Address screening held or refused the address, when that screening timed out, or when no network fee estimate came back or the estimate is not below the deposit (`REFUND_UNAVAILABLE`), each of which waits for an operator. It SHALL be false while the screening is merely awaited, and in every other state. It SHALL never say why the refund is stopped. The list SHALL be empty, and left out of the body, when there is none.
 
 #### Scenario: A refunded later deposit
 - **WHEN** a Finished Exchange's 0.01 BTC cooldown deposit was refunded as 0.0099 BTC with hash `0xrefund`
@@ -15,8 +15,8 @@ The guest read SHALL carry `laterDeposits`: each cooldown deposit of the Exchang
 - **WHEN** a cooldown deposit's Refund Address screening held or refused the address, or timed out
 - **THEN** its refund state is `REFUNDING` with `delayed` true, and the body names no screening, hold or refusal
 
-#### Scenario: No fee estimate
-- **WHEN** no usable network fee estimate came back for a cooldown deposit's refund
+#### Scenario: No usable fee estimate
+- **WHEN** no network fee estimate came back for a cooldown deposit's refund, or the estimate is not below the deposit
 - **THEN** its refund state is `REFUNDING` with `delayed` true
 
 #### Scenario: Screening awaited

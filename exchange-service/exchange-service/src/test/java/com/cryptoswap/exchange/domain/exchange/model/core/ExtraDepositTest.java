@@ -2455,32 +2455,38 @@ class ExtraDepositTest {
       assertThat(actual.event()).extracting("reference").isEqualTo(PREFIX + ":DROPPED:1");
     }
 
-    @Test
-    void shouldStopTheRefundForAnOperatorWhenTheScreeningFailsTimesOutOrNoFeeIsKnown() {
-      // given
+    static Stream<ExtraDeposit> refundsStoppedForAnOperator() {
       var asked = refundScreening(cryptoAmount("0.3", Asset.BTC));
-      var refused = refundScreened(asked, ScreeningDecision.REFUSE, RefundFeeQuote.NOT_READ);
-      var timedOut = asked.timedOut(REFUND_SCREENING_1).deposit();
-      var unavailable = refundScreened(asked, ScreeningDecision.PROCEED, RefundFeeQuote.REFUSED);
-
-      // when
-      var actual = List.of(refused, timedOut, unavailable);
-
-      // then
-      assertThat(actual).allMatch(ExtraDeposit::refundStopped);
+      return Stream.of(refundScreened(asked, ScreeningDecision.HOLD, RefundFeeQuote.NOT_READ),
+        refundScreened(asked, ScreeningDecision.REFUSE, RefundFeeQuote.NOT_READ),
+        asked.timedOut(REFUND_SCREENING_1).deposit(),
+        refundScreened(asked, ScreeningDecision.PROCEED, RefundFeeQuote.REFUSED),
+        refundScreened(asked, ScreeningDecision.PROCEED, RefundFeeQuote.of(cryptoAmount("0.3", Asset.BTC))));
     }
 
-    @Test
-    void shouldNotStopTheRefundWhileTheScreeningIsAwaitedOrForAnIrregularDeposit() {
-      // given
-      var asked = refundScreening(cryptoAmount("0.3", Asset.BTC));
-      var irregular = withStatus(ExtraDepositTest.posted(), ExtraDeposit.Status.REFUND_UNAVAILABLE);
-
+    @ParameterizedTest
+    @MethodSource("refundsStoppedForAnOperator")
+    void shouldStopTheRefundForAnOperator(ExtraDeposit deposit) {
       // when
-      var actual = List.of(asked, irregular);
+      var actual = deposit.refundStopped();
 
       // then
-      assertThat(actual).noneMatch(ExtraDeposit::refundStopped);
+      assertThat(actual).isTrue();
+    }
+
+    static Stream<ExtraDeposit> refundsNotStopped() {
+      return Stream.of(refundScreening(cryptoAmount("0.3", Asset.BTC)),
+        withStatus(ExtraDepositTest.posted(), ExtraDeposit.Status.REFUND_UNAVAILABLE));
+    }
+
+    @ParameterizedTest
+    @MethodSource("refundsNotStopped")
+    void shouldNotStopTheRefundWhileTheScreeningIsAwaitedOrForAnIrregularDeposit(ExtraDeposit deposit) {
+      // when
+      var actual = deposit.refundStopped();
+
+      // then
+      assertThat(actual).isFalse();
     }
 
     @Test
