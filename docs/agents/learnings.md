@@ -546,3 +546,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A new Stage name longer than its column fails only once the Exchange is saved in a container test
 
 #209, 2026-12-12. The Exchange's `stage` and `exchange_stage_history.stage` columns were `VARCHAR(32)`; unit, Workflow and replay tests never touch MySQL, so `VENUE_RETURN_SURPLUS_POSTING_COMPLETED` (38) passed `make fast` and failed in `RecoveryBusinessTest` as an Activity retried forever on "Data too long for column 'stage'". The columns are `VARCHAR(64)` since `V30__209_widen_exchange_stage.sql`; when adding Stages, check their length against the column and reach at least one new Stage in an integration or business test.
+
+### Route a new Workflow path by a new value in a recorded Activity result, not by a new Activity on the old path
+
+#210, 2026-12-13. A new Activity call on a path old histories already took breaks their replay, while a new enum value in an existing Activity's result (here `RecoveryKind.SELL_BACK` from `RecoveryActivities.carryOut`) cannot appear in any recorded history, so old histories replay unchanged without a `getVersion` branch. Handle the new value at every place the old value ends a loop (`convert()` checked `RETURN` both at the cap wait and at the end of `untilApplied`; `requireNonNull(end.value())` throws on an unhandled kind). Prove it by forcing the new branch for the old value once and seeing exactly the old histories fail in `ExchangeWorkflowReplayTest`, then revert.
