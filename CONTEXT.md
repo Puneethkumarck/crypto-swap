@@ -17,12 +17,16 @@ Our earnings on an Exchange, built into the Estimate's rate together with the ne
 _Avoid_: Fee, commission, spread (as the name for our earnings)
 
 **Ledger**:
-Our double-entry record of where every coin is and whose it is, across custody, the Venue, fees, Margin, what we owe Guests, and what we owe the senders of deposits no Exchange holds (`OWED_TO_UNKNOWN_SENDERS`, whose balance is what those deposits still wait to be returned).
+Our double-entry record of where every coin is and whose it is, across custody, the Venue, fees, Margin, what we owe Guests, and what we owe the senders of deposits no Exchange holds (`OWED_TO_UNKNOWN_SENDERS`, whose balance is what those deposits still wait to be returned), and what we have lost (`LOSSES`, posted only by a Write-off an operator approved; ADR-0031).
 _Avoid_: Books, balance sheet, accounting
 
 **Posting**:
 One balanced entry in the Ledger recording a single movement of funds, such as a deposit received, a sweep or a fee.
 _Avoid_: Transaction, journal line
+
+**Write-off**:
+A loss recorded against `LOSSES` in the Ledger: coins gone with no one to owe them to. It waits as pending until an operator approves it, which posts it, or rejects it, which posts nothing.
+_Avoid_: Loss posting, adjustment, write-down
 
 **Status**:
 What the Guest sees of an Exchange's progress: Waiting, Confirming, Exchanging, Sending, Finished, or one of Awaiting Approval, Verifying, Failed, Refund Pending, Refunded, Expired. While an **Extra deposit** of the Exchange is open, or a **Cooldown deposit** is under review, the Status shown is Verifying whatever the Stage; otherwise, while a **Cooldown deposit** waits for a Refund Address or is in the holding wallet, it is Refund Pending. The Stage's own Status is kept as `ownStatus`.

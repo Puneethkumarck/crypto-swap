@@ -42,6 +42,8 @@ import com.cryptoswap.exchange.domain.exceptions.UnassignedDepositNotFoundExcept
 import com.cryptoswap.exchange.domain.exceptions.UnsupportedPairException;
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceServerException;
 import com.cryptoswap.exchange.domain.exceptions.VenueUnavailableException;
+import com.cryptoswap.exchange.domain.exceptions.WriteOffActionNotOfferedException;
+import com.cryptoswap.exchange.domain.exceptions.WriteOffNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.exc.MismatchedInputException;
@@ -156,6 +158,20 @@ class GlobalExceptionHandler {
     var message = String.valueOf(exception.getMessage());
     log.info("Refused a request code={} reason={}", ErrorCodes.UNASSIGNED_DEPOSIT_NOT_FOUND, message);
     return answer(HttpStatus.NOT_FOUND, ErrorCodes.UNASSIGNED_DEPOSIT_NOT_FOUND, message);
+  }
+
+  @ExceptionHandler(WriteOffNotFoundException.class)
+  @ResponseStatus(HttpStatus.NOT_FOUND)
+  ResponseEntity<ApiError> handleWriteOffNotFound(WriteOffNotFoundException exception) {
+    var message = String.valueOf(exception.getMessage());
+    log.info("Refused a request code={} reason={}", ErrorCodes.WRITE_OFF_NOT_FOUND, message);
+    return answer(HttpStatus.NOT_FOUND, ErrorCodes.WRITE_OFF_NOT_FOUND, message);
+  }
+
+  @ExceptionHandler(WriteOffActionNotOfferedException.class)
+  @ResponseStatus(HttpStatus.CONFLICT)
+  ResponseEntity<ApiError> handleWriteOffActionNotOffered(WriteOffActionNotOfferedException exception) {
+    return conflict(ErrorCodes.WRITE_OFF_ACTION_NOT_OFFERED, exception);
   }
 
   @ExceptionHandler(DepositNotReturnableException.class)

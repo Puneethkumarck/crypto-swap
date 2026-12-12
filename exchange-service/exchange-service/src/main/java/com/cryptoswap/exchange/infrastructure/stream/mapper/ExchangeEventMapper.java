@@ -29,6 +29,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnPostingRe
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
+import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffPostingRequested;
 import com.cryptoswap.ledger.api.model.Account;
 import com.cryptoswap.ledger.api.model.PostingEntry;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
@@ -219,6 +220,19 @@ public interface ExchangeEventMapper {
 
   default PostingRequestedEvent toPostingRequest(UnassignedDepositPostingRequested event) {
     return PostingRequestedEvent.builder()
+      .depositAddress(event.depositAddress())
+      .reference(event.reference())
+      .description(event.description())
+      .entries(event.entries().stream()
+        .map(entry -> entry(Account.valueOf(entry.account().name()), Side.valueOf(entry.side().name()),
+          entry.amount()))
+        .toList())
+      .build();
+  }
+
+  default PostingRequestedEvent toPostingRequest(WriteOffPostingRequested event) {
+    return PostingRequestedEvent.builder()
+      .exchangeId(event.exchangeId())
       .depositAddress(event.depositAddress())
       .reference(event.reference())
       .description(event.description())

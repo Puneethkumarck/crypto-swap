@@ -35,9 +35,9 @@ class InternalBalanceControllerIntegrationTest extends RestControllerAbstractTes
 
     // then
     var actual = List.of(responseReader.read(result, AccountBalanceResponse[].class));
-    assertThat(actual).hasSize(32);
+    assertThat(actual).hasSize(36);
     assertThat(actual).extracting(AccountBalanceResponse::account).startsWith(Account.CUSTODY, Account.CUSTODY,
-      Account.CUSTODY, Account.CUSTODY, Account.VENUE).endsWith(Account.OWED_TO_UNKNOWN_SENDERS);
+      Account.CUSTODY, Account.CUSTODY, Account.VENUE).endsWith(Account.LOSSES);
   }
 
   @Test

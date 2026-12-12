@@ -12,7 +12,7 @@ class AccountTest {
   }
 
   @Test
-  void shouldHoldTheSevenAccountsWithTheirNormalSides() {
+  void shouldHoldTheNineAccountsWithTheirNormalSides() {
     // given
     var expected = List.of(
       new AccountSide(Account.CUSTODY, Side.DEBIT),
@@ -22,7 +22,8 @@ class AccountTest {
       new AccountSide(Account.VENUE_FEES, Side.DEBIT),
       new AccountSide(Account.MARGIN, Side.CREDIT),
       new AccountSide(Account.OWED_TO_GUESTS, Side.CREDIT),
-      new AccountSide(Account.OWED_TO_UNKNOWN_SENDERS, Side.CREDIT));
+      new AccountSide(Account.OWED_TO_UNKNOWN_SENDERS, Side.CREDIT),
+      new AccountSide(Account.LOSSES, Side.DEBIT));
 
     // when
     var actual = Arrays.stream(Account.values()).map(account -> new AccountSide(account, account.normalSide()))

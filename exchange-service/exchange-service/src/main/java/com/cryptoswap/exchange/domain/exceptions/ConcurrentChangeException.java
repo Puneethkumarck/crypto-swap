@@ -14,6 +14,11 @@ public class ConcurrentChangeException extends RuntimeException implements Retry
       "The unassigned deposit %s was changed at the same moment; send the change again".formatted(key), cause);
   }
 
+  public static ConcurrentChangeException ofWriteOff(String subject, Throwable cause) {
+    return new ConcurrentChangeException(
+      "The write-off %s was changed or recorded at the same moment; send the change again".formatted(subject), cause);
+  }
+
   public static ConcurrentChangeException ofExchange(UUID exchangeId, Throwable cause) {
     return new ConcurrentChangeException(
       "The Exchange %s was changed at the same moment; send the change again".formatted(exchangeId), cause);

@@ -30,5 +30,9 @@ public final class OpsRoutes {
   public static final String COOLDOWN_DEPOSIT_REVIEW_DECISION = "/ops/v1/exchanges/{exchangeId}/cooldown-deposits/{transferId}/review-decision";
   public static final String RESCREEN_COOLDOWN_DEPOSIT = "/ops/v1/exchanges/{exchangeId}/cooldown-deposits/{transferId}/re-screen";
   public static final String COOLDOWN_DEPOSIT_REPORT = "/ops/v1/exchanges/{exchangeId}/cooldown-deposits/{transferId}/report";
+  public static final String WRITE_OFFS = "/ops/v1/write-offs";
+  public static final String APPROVE_WRITE_OFF = "/ops/v1/write-offs/{writeOffId}/approval";
+  public static final String REJECT_WRITE_OFF = "/ops/v1/write-offs/{writeOffId}/rejection";
+  public static final String RETRY_WRITE_OFF_POSTING = "/ops/v1/write-offs/{writeOffId}/posting-retry";
   public static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
 }

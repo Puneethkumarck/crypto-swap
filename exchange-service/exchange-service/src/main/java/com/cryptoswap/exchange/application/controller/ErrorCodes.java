@@ -54,6 +54,8 @@ public final class ErrorCodes {
   public static final String COOLDOWN_REVIEW_NOT_OPEN = code(43);
   public static final String RESCREEN_NOT_OFFERED = code(44);
   public static final String REPORT_NOT_DUE = code(45);
+  public static final String WRITE_OFF_NOT_FOUND = code(46);
+  public static final String WRITE_OFF_ACTION_NOT_OFFERED = code(47);
   public static final String INTERNAL_ERROR = code(500);
 
   static String code(int number) {
