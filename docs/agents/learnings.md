@@ -530,3 +530,11 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### In `ExchangeWorkflowImplTest`, a refund or a Venue return plays a screening proceed by default
 
 #201, 2026-12-12. `screenEveryRefundAddressClear()` stubs `RefundScreeningActivities` so the screening Activity signals a proceed and the decision Activity calls `refunds.requestRefund`, so a refund test can keep stubbing `refunds.requestRefund`. Since #202 it stubs `requestVenueReturnScreening` the same way over `returns.requestVenueReturn`, so a return test can keep stubbing that. To stub the screening yourself, use `willReturn(...).given(refundScreening)...`: `given(refundScreening.requestRefundScreening(...))` runs the default answer, which signals a Workflow that is not started yet. Business tests play the proceed with `helper.publishRefundAddressCleared(created)`; a decision may be published before the screening is requested, since the Workflow keeps the signal until it waits on that reference. Such a test then proves nothing about the order of screening and send: to show it, await the screening request and read the send topic empty before publishing the decision.
+
+### An extra deposit's step name may have at most 10 characters
+
+#203, 2026-12-12. `ExtraDepositTest.shouldFitTheLongestReferenceIn64Characters` builds `{exchangeId}:X{10 hex}:{STEP}:9999` for every `ExtraDeposit.Step` and holds it to custody-service's 64 characters, which leaves 10 characters for the step name. #203's `REFUND_SCREENING` made 70 and was renamed `ADDRESS` after the proposal had been committed. Check a new step's name against that length before writing it into the specs.
+
+### A handler test that pins the events published must count the `null`s too
+
+#203, 2026-12-12. `ExchangeCommandHandler.save` publishes `change.event()` for every change, so a change with no event publishes `null`, and `should().publish(event)` per change fails with `TooManyActualInvocations`. Replace `any(...)` matchers with each distinct event of the expected `ExchangeStateUpdater` changes, verified `times(Collections.frequency(...))`, then `shouldHaveNoMoreInteractions()`, as `ExchangeCommandHandlerTest.ExtraDepositTests.shouldHavePublishedOnly` does.
