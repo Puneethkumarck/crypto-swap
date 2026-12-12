@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
+import com.cryptoswap.compliance.domain.EventPublisher;
 import com.cryptoswap.compliance.domain.common.model.Asset;
 import com.cryptoswap.compliance.domain.screening.model.core.AddressScreening;
 import com.cryptoswap.compliance.domain.screening.model.core.CompliancePolicy;
@@ -17,6 +18,8 @@ import com.cryptoswap.compliance.domain.screening.model.core.Decision;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningPolicy;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningSubject;
+import com.cryptoswap.compliance.domain.screening.model.events.AddressScreenedEvent;
+import com.cryptoswap.compliance.domain.screening.model.events.AddressScreeningRequestedEvent;
 import java.time.Clock;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,11 +39,14 @@ class AddressScreeningCommandHandlerTest {
   @Mock
   private ComplianceRecordRepository complianceRecordRepository;
 
+  @Mock
+  private EventPublisher<AddressScreenedEvent> eventPublisher;
+
   private AddressScreeningCommandHandler handler;
 
   @BeforeEach
   void setUp() {
-    handler = new AddressScreeningCommandHandler(complianceRecordRepository, CompliancePolicy.DEFAULT, CLOCK);
+    handler = new AddressScreeningCommandHandler(complianceRecordRepository, CompliancePolicy.DEFAULT, eventPublisher, CLOCK);
   }
 
   @ParameterizedTest
@@ -66,7 +72,7 @@ class AddressScreeningCommandHandlerTest {
     var holding = new AddressScreeningCommandHandler(complianceRecordRepository,
       new CompliancePolicy(new ScreeningPolicy(Decision.PROCEED, Decision.HOLD, Decision.REFUSE),
         CompliancePolicy.DEPOSIT_DEFAULT),
-      CLOCK);
+      eventPublisher, CLOCK);
     given(complianceRecordRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
     var expected = addressScreeningBuilder().asset(Asset.USDC).result(ScreeningResult.FLAGGED)
       .decision(Decision.HOLD).build();
@@ -93,5 +99,40 @@ class AddressScreeningCommandHandlerTest {
 
     // then
     assertThat(actual).isSameAs(stored);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"CLEAR, PROCEED", "FLAGGED, REFUSE", "UNAVAILABLE, REFUSE"})
+  void shouldRecordARequestedScreeningWithThePolicyDecision(ScreeningResult result, Decision decision) {
+    // given
+    var saved = ArgumentCaptor.forClass(AddressScreening.class);
+    given(complianceRecordRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+    var expected = addressScreeningBuilder().result(result).decision(decision).screenedAt(SOME_SCREENED_AT).build();
+
+    // when
+    handler.recordAndPublish(requested(), result);
+
+    // then
+    then(complianceRecordRepository).should().save(saved.capture());
+    assertThat(saved.getValue()).usingRecursiveComparison().ignoringFields("id", "publicId").isEqualTo(expected);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"CLEAR, PROCEED", "FLAGGED, REFUSE", "UNAVAILABLE, REFUSE"})
+  void shouldPublishTheDecisionOfARequestedScreening(ScreeningResult result, Decision decision) {
+    // given
+    given(complianceRecordRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+
+    // when
+    handler.recordAndPublish(requested(), result);
+
+    // then
+    then(eventPublisher).should().publish(new AddressScreenedEvent(SOME_EXCHANGE_ID, SOME_SCREENING_REFERENCE,
+      decision));
+  }
+
+  private static AddressScreeningRequestedEvent requested() {
+    return new AddressScreeningRequestedEvent(SOME_EXCHANGE_ID, SOME_SCREENING_REFERENCE, Asset.USDT,
+      SOME_ETH_ADDRESS);
   }
 }

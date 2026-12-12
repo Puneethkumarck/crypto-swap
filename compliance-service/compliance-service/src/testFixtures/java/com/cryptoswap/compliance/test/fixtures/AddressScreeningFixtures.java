@@ -11,6 +11,7 @@ import com.cryptoswap.compliance.domain.screening.model.core.AddressScreening;
 import com.cryptoswap.compliance.domain.screening.model.core.Decision;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningSubject;
+import com.cryptoswap.compliance.domain.screening.model.events.AddressScreeningRequestedEvent;
 import lombok.Builder;
 import lombok.NoArgsConstructor;
 import java.time.Instant;
@@ -22,6 +23,9 @@ public final class AddressScreeningFixtures {
   public static final Instant SOME_SCREENED_AT = Instant.parse("2026-11-30T10:15:30.123456Z");
 
   public static final AddressScreening SOME_ADDRESS_SCREENING = addressScreeningBuilder().build();
+
+  public static final AddressScreeningRequestedEvent SOME_ADDRESS_SCREENING_REQUESTED = new AddressScreeningRequestedEvent(
+    SOME_EXCHANGE_ID, SOME_SCREENING_REFERENCE, Asset.USDT, SOME_ETH_ADDRESS);
 
   public static AddressScreeningBuilder addressScreeningBuilder() {
     return newAddressScreening()

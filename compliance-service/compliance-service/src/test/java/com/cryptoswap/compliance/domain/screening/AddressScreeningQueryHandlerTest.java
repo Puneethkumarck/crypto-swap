@@ -33,4 +33,17 @@ class AddressScreeningQueryHandlerTest {
     // then
     assertThat(actual).contains(SOME_ADDRESS_SCREENING);
   }
+
+  @Test
+  void shouldFindTheFirstEntryOfAReference() {
+    // given
+    given(complianceRecordRepository.findFirstByReference(SOME_SCREENING_REFERENCE))
+      .willReturn(Optional.of(SOME_ADDRESS_SCREENING));
+
+    // when
+    var actual = handler.findFirstByReference(SOME_SCREENING_REFERENCE);
+
+    // then
+    assertThat(actual).contains(SOME_ADDRESS_SCREENING);
+  }
 }
