@@ -33,8 +33,10 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExch
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownReview;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownScreeningReference;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.refundScreened;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withHeldCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withMovedCooldownDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withRefundScreeningCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreeningCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withWaitingCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.wrongAssetSeen;
@@ -85,6 +87,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.CooldownReviewAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.CreationRequest;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundFeeQuote;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
@@ -322,6 +325,23 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
       assertThat(actual).get().usingRecursiveComparison().ignoringFields("version").isEqualTo(moved);
       assertThat(jdbcTemplate.queryForObject("select refund_pending_extra_deposits from exchange where public_id = ?",
         Integer.class, cooling.publicId().toString())).isEqualTo(1);
+    }
+
+    @Test
+    void shouldReadBackTheRefundScreeningOfACooldownDeposit() {
+      // given
+      var cooling = exchanges.save(uniqueCooledExchange());
+      var stopped = refundScreened(withRefundScreeningCooldownDeposit(cooling), ScreeningDecision.REFUSE,
+        RefundFeeQuote.NOT_READ);
+      exchanges.save(stopped);
+
+      // when
+      var actual = exchanges.findByPublicId(cooling.publicId());
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version").isEqualTo(stopped);
+      assertThat(actual.orElseThrow().requireExtraDeposit(EXTRA_TRANSFER_ID).refundScreening())
+        .isEqualTo(stopped.requireExtraDeposit(EXTRA_TRANSFER_ID).refundScreening()).isNotNull();
     }
 
     @Test

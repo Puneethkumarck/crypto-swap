@@ -10,9 +10,9 @@
 
 - [x] 2.1 Pass the address and fee through `Exchange.extraDepositScreenedSteps` (with the cooldown), widen `refundAddressSettable` for a record in `REFUND_SCREENING_FAILED` (not while the Exchange's own refund is under way for the address on file), and tell records in the refund screening states of a changed address in `extraDepositsToldOfRefundAddress`. Verify with `ExchangeExtraDepositTest`: settable per state, told per state, and `awaitsRefundAddress` unchanged.
 - [x] 2.2 Add the fee argument and the ERROR/INFO logs to `ExchangeCommandHandler.applyExtraDepositScreening`, and `ExtraDepositStepper.applyScreening`, which reads the fee only when `needsRefundFeeOn`. Point `ExtraDepositActivitiesImpl.applyScreening` at the stepper. Verify with `ExchangeCommandHandlerTest` (proceed sends once, refusal stops, a `shouldWriteNothing…` run-twice test for the proceed, the refusal and the screening request), `ExtraDepositStepperTest` (fee read or not) and `ExtraDepositActivitiesImplTest`.
-- [ ] 2.3 Route `AddressScreened` decisions with an `X` reference through `ExtraDepositResults.screeningResult` in `AddressScreenedHandler`. Verify with its unit test, and with `AddressScreeningResultConsumerIntegrationTest` extended for an `X` reference.
-- [ ] 2.4 Add `V29__203_add_extra_deposit_refund_screening.sql`, the embeddable column and the mapper. Verify with a round trip in `ExchangeRepositoryAdapterIntegrationTest`.
-- [ ] 2.5 Update the operator's address route tests for a stopped record. Verify with the `OperatorRefundAddressService` or controller test that covers `refundAddressSettable`.
+- [x] 2.3 Route `AddressScreened` decisions with an `X` reference through `ExtraDepositResults.screeningResult` in `AddressScreenedHandler`. Verify with its unit test, and with `AddressScreeningResultConsumerIntegrationTest` extended for an `X` reference.
+- [x] 2.4 Add `V29__203_add_extra_deposit_refund_screening.sql`, the embeddable column and the mapper. Verify with a round trip in `ExchangeRepositoryAdapterIntegrationTest`.
+- [x] 2.5 Update the operator's address route tests for a stopped record. Verify with the `OperatorRefundAddressService` or controller test that covers `refundAddressSettable`.
 
 ## 3. The Workflow
 
