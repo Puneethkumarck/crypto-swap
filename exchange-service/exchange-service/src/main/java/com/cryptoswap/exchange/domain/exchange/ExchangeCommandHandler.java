@@ -53,7 +53,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueReturnTransfer;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
-import com.cryptoswap.exchange.domain.writeoff.WriteOffCommandHandler;
+import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffDue;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import java.time.Clock;
@@ -94,7 +94,6 @@ public class ExchangeCommandHandler {
   private final HoldingMoveDelay holdingMoveDelay;
   private final Margin margin;
   private final ExchangeStateUpdater stateUpdater;
-  private final WriteOffCommandHandler writeOffs;
   private final Clock clock;
 
   @Transactional
@@ -153,10 +152,10 @@ public class ExchangeCommandHandler {
     var record = saved.requireExtraDeposit(transferId);
     var loss = record.dropLoss();
     if (loss.isPresent()) {
-      var writeOff = writeOffs.record(loss.get());
-      log.error("Extra deposit dropped after its return was sent; its loss waits for an operator's approval "
-        + "exchangeId={} transferId={} status={} writeOffId={}", exchangeId, transferId, record.getCurrentState(),
-        writeOff.publicId());
+      eventPublisher.publish(new WriteOffDue(exchangeId, loss.get()));
+      log.error("Extra deposit dropped after its return was sent; a write-off of its loss is recorded for an "
+        + "operator's approval exchangeId={} transferId={} status={} origin={}", exchangeId, transferId,
+        record.getCurrentState(), loss.get().origin());
       return;
     }
     if (record.returnWasSent()) {
@@ -369,9 +368,9 @@ public class ExchangeCommandHandler {
     log.info("Extra deposit returned exchangeId={} transferId={} reference={} hash={}", exchangeId, transferId,
       reference, result.transactionHash());
     saved.requireExtraDeposit(transferId).dropLoss().ifPresent(loss -> {
-      var writeOff = writeOffs.record(loss);
-      log.error("Extra deposit returned after its transfer was dropped; its loss waits for an operator's approval "
-        + "exchangeId={} transferId={} writeOffId={}", exchangeId, transferId, writeOff.publicId());
+      eventPublisher.publish(new WriteOffDue(exchangeId, loss));
+      log.error("Extra deposit returned after its transfer was dropped; a write-off of its loss is recorded for an "
+        + "operator's approval exchangeId={} transferId={} origin={}", exchangeId, transferId, loss.origin());
     });
   }
 

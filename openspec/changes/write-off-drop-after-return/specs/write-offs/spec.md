@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: A deposit dropped after its return went out is written off
-When custody-service reports a deposit dropped and the deposit's return went out (custody-service reported the return completed), in either order, exchange-service SHALL record a pending write-off (#186) for the deposit amount in its Asset, debiting `LOSSES` and crediting `CUSTODY`, so `CUSTODY` again matches what custody holds. It SHALL be recorded in the transaction that applies the later of the two, by the handler that applies it, since the record may have left its Workflow:
+When custody-service reports a deposit dropped and the deposit's return went out (custody-service reported the return completed), in either order, exchange-service SHALL record a pending write-off (#186) for the deposit amount in its Asset, debiting `LOSSES` and crediting `CUSTODY`, so `CUSTODY` again matches what custody holds. The handler that applies the later of the two, since the record may have left its Workflow, SHALL schedule the write-off through the outbox in the transaction that saves the record; the outbox handler SHALL then record it in a transaction of its own, so one transaction writes one aggregate and the write-off cannot be lost once the record is saved:
 - for an extra deposit: for its Exchange ID, origin `{exchangeId}:X{hash}:DROPPED` (the record's reference prefix), reason `Extra deposit dropped after its return was sent`;
 - for an unassigned deposit: for its Deposit Address with no Exchange ID, origin `{key}:DROPPED`, reason `Unassigned deposit dropped after its return was sent`.
 

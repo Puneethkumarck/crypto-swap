@@ -45,6 +45,7 @@ import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.re
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.unassignedSeenDeposit;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.unassignedDepositDropLoss;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -65,7 +66,6 @@ import com.cryptoswap.exchange.domain.unassigneddeposit.UnassignedDepositStateUp
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.UnassignedDepositChangeResult;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
-import com.cryptoswap.exchange.domain.writeoff.model.core.RecordWriteOff;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.ZoneOffset;
@@ -1193,8 +1193,7 @@ class UnassignedDepositTest {
     void shouldOweAWriteOffOfTheDepositCreditingCustody(UnassignedDeposit deposit) {
       // given
       var dropped = deposit.toBuilder().droppedAt(SOME_DROP_TIME).build();
-      var expected = new RecordWriteOff(KEY + ":DROPPED", null, UNASSIGNED_ADDRESS, deposit.amount(),
-        LedgerAccount.CUSTODY, UnassignedDeposit.DROPPED_AFTER_RETURN);
+      var expected = unassignedDepositDropLoss(SOME_TRANSFER_ID, UNASSIGNED_ADDRESS, deposit.amount());
 
       // when
       var actual = dropped.dropLoss();

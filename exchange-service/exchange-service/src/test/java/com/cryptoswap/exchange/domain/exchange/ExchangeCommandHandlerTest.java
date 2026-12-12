@@ -232,11 +232,13 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.settled;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderRequested;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderSettled;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.extraDepositDropLoss;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -299,9 +301,7 @@ import com.cryptoswap.exchange.domain.exchange.model.ledger.EntrySide;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
-import com.cryptoswap.exchange.domain.writeoff.WriteOffCommandHandler;
-import com.cryptoswap.exchange.domain.writeoff.model.core.RecordWriteOff;
-import com.cryptoswap.exchange.domain.writeoff.model.core.WriteOff;
+import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffDue;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
@@ -324,6 +324,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -338,8 +339,6 @@ class ExchangeCommandHandlerTest {
   private ExchangeRepository exchanges;
   @Mock
   private EventPublisher<StateChangedEvent> eventPublisher;
-  @Mock
-  private WriteOffCommandHandler writeOffs;
 
   private ExchangeCommandHandler handler;
 
@@ -355,7 +354,7 @@ class ExchangeCommandHandlerTest {
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
         SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
-        SOME_MARGIN, new ExchangeStateUpdater(), writeOffs,
+        SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_CLOCK);
     }
 
@@ -400,7 +399,7 @@ class ExchangeCommandHandlerTest {
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
         SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
-        SOME_MARGIN, new ExchangeStateUpdater(), writeOffs,
+        SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_DEPOSIT_CLOCK);
     }
 
@@ -568,7 +567,7 @@ class ExchangeCommandHandlerTest {
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
         SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
-        SOME_MARGIN, new ExchangeStateUpdater(), writeOffs,
+        SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_POSTING_CLOCK);
     }
 
@@ -656,7 +655,7 @@ class ExchangeCommandHandlerTest {
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
         SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
-        SOME_MARGIN, new ExchangeStateUpdater(), writeOffs,
+        SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_POSTING_CLOCK);
     }
 
@@ -738,7 +737,7 @@ class ExchangeCommandHandlerTest {
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
         SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
-        SOME_MARGIN, new ExchangeStateUpdater(), writeOffs,
+        SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_POSTING_CLOCK);
     }
 
@@ -801,7 +800,7 @@ class ExchangeCommandHandlerTest {
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
         SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
-        SOME_MARGIN, new ExchangeStateUpdater(), writeOffs,
+        SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_SCREENING_CLOCK);
     }
 
@@ -888,7 +887,7 @@ class ExchangeCommandHandlerTest {
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
         SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
-        SOME_MARGIN, new ExchangeStateUpdater(), writeOffs,
+        SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_SCREENING_CLOCK);
     }
 
@@ -968,7 +967,7 @@ class ExchangeCommandHandlerTest {
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
         SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
-        SOME_MARGIN, new ExchangeStateUpdater(), writeOffs,
+        SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_SCREENING_CLOCK);
     }
 
@@ -1633,7 +1632,7 @@ class ExchangeCommandHandlerTest {
       new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
       new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
       new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
-      SOME_MARGIN, new ExchangeStateUpdater(), writeOffs,
+      SOME_MARGIN, new ExchangeStateUpdater(),
       SOME_SWEEP_CLOCK);
   }
 
@@ -1649,7 +1648,7 @@ class ExchangeCommandHandlerTest {
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
         SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
-        SOME_MARGIN, new ExchangeStateUpdater(), writeOffs,
+        SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_DROP_CLOCK);
     }
 
@@ -1795,7 +1794,7 @@ class ExchangeCommandHandlerTest {
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
         SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
-        SOME_MARGIN, new ExchangeStateUpdater(), writeOffs,
+        SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_EXPIRY_CLOCK);
     }
 
@@ -2407,7 +2406,7 @@ class ExchangeCommandHandlerTest {
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), cap, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
         new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
         SOME_MARGIN,
-        new ExchangeStateUpdater(), writeOffs, SOME_SWEEP_CLOCK);
+        new ExchangeStateUpdater(), SOME_SWEEP_CLOCK);
     }
   }
 
@@ -2750,7 +2749,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
         new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
-        margin, new ExchangeStateUpdater(), writeOffs, SOME_SWEEP_CLOCK);
+        margin, new ExchangeStateUpdater(), SOME_SWEEP_CLOCK);
     }
   }
 
@@ -2769,7 +2768,7 @@ class ExchangeCommandHandlerTest {
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
         new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
         SOME_MARGIN,
-        new ExchangeStateUpdater(), writeOffs,
+        new ExchangeStateUpdater(),
         SOME_REFUND_CLOCK);
     }
 
@@ -3615,7 +3614,7 @@ class ExchangeCommandHandlerTest {
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
         new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
         SOME_MARGIN,
-        new ExchangeStateUpdater(), writeOffs, clock);
+        new ExchangeStateUpdater(), clock);
     }
   }
 
@@ -3874,7 +3873,7 @@ class ExchangeCommandHandlerTest {
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
         new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
         SOME_MARGIN,
-        new ExchangeStateUpdater(), writeOffs, clock);
+        new ExchangeStateUpdater(), clock);
     }
   }
 
@@ -4050,7 +4049,7 @@ class ExchangeCommandHandlerTest {
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
         new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
         SOME_MARGIN,
-        new ExchangeStateUpdater(), writeOffs, clock);
+        new ExchangeStateUpdater(), clock);
     }
   }
 
@@ -4069,7 +4068,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
         new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
-        SOME_MARGIN, new ExchangeStateUpdater(), writeOffs, SOME_HOLDING_MOVE_CLOCK);
+        SOME_MARGIN, new ExchangeStateUpdater(), SOME_HOLDING_MOVE_CLOCK);
     }
 
     @Test
@@ -4859,7 +4858,7 @@ class ExchangeCommandHandlerTest {
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
         new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
         SOME_MARGIN,
-        new ExchangeStateUpdater(), writeOffs, clock);
+        new ExchangeStateUpdater(), clock);
     }
   }
 
@@ -5034,7 +5033,7 @@ class ExchangeCommandHandlerTest {
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
         new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
         SOME_MARGIN,
-        new ExchangeStateUpdater(), writeOffs, clock);
+        new ExchangeStateUpdater(), clock);
     }
   }
 
@@ -5273,7 +5272,7 @@ class ExchangeCommandHandlerTest {
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
         new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
         SOME_MARGIN,
-        new ExchangeStateUpdater(), writeOffs, clock);
+        new ExchangeStateUpdater(), clock);
     }
 
     private static Exchange last(Exchange exchange, List<Function<Exchange, ExchangeChangeResult>> steps) {
@@ -5435,38 +5434,60 @@ class ExchangeCommandHandlerTest {
       then(exchanges).should(times(1)).save(posted);
     }
 
-    private RecordWriteOff dropLossOf(Exchange exchange) {
-      var record = exchange.requireExtraDeposit(EXTRA_TRANSFER_ID);
-      return new RecordWriteOff(SOME_EXCHANGE_ID + ":X" + ExtraDeposit.referenceHashOf(EXTRA_TRANSFER_ID) + ":DROPPED",
-        SOME_EXCHANGE_ID, null, record.amount(), LedgerAccount.CUSTODY, ExtraDeposit.DROPPED_AFTER_RETURN);
+    private Exchange returned() {
+      var triggered = returnTriggered();
+      return last(triggered, triggered.extraDepositTransferSteps(EXTRA_TRANSFER_ID, awaited(triggered),
+        new TransferResult(TransferOutcome.COMPLETED, "0xreturn", null), SOME_DEPOSIT_CLOCK));
+    }
+
+    private WriteOffDue dropLossOf(Exchange exchange) {
+      return new WriteOffDue(SOME_EXCHANGE_ID, extraDepositDropLoss(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
+        exchange.requireExtraDeposit(EXTRA_TRANSFER_ID).amount()));
+    }
+
+    private List<StateChangedEvent> published() {
+      var events = ArgumentCaptor.forClass(StateChangedEvent.class);
+      then(eventPublisher).should(atLeast(0)).publish(events.capture());
+      return events.getAllValues();
     }
 
     @Test
-    void shouldRecordOneWriteOffForADropAfterTheReturnWentOut(CapturedOutput output) {
+    void shouldRecordTheWriteOffOfADropAfterTheReturnWentOutAndRequestNoPosting(CapturedOutput output) {
       // given
-      var triggered = returnTriggered();
-      var returned = last(triggered, triggered.extraDepositTransferSteps(EXTRA_TRANSFER_ID, awaited(triggered),
-        new TransferResult(TransferOutcome.COMPLETED, "0xreturn", null), SOME_DEPOSIT_CLOCK));
+      var returned = returned();
       var dropped = last(returned, returned.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
-      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(returned), Optional.of(dropped));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(returned));
       given(exchanges.save(dropped)).willReturn(dropped);
-      given(writeOffs.record(dropLossOf(dropped)))
-        .willReturn(WriteOff.createNew(dropLossOf(dropped), SOME_DEPOSIT_CLOCK)
-          .writeOff());
-      var handler = handlerAt(SOME_DEPOSIT_CLOCK);
 
       // when
-      handler.dropExtraDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
-      handler.dropExtraDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+      handlerAt(SOME_DEPOSIT_CLOCK).dropExtraDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
 
       // then
-      then(exchanges).should(times(1)).save(dropped);
-      then(writeOffs).should(times(1)).record(dropLossOf(dropped));
-      assertThat(output).contains("ERROR").contains("Extra deposit dropped after its return was sent");
+      then(exchanges).should().save(dropped);
+      assertThat(published()).filteredOn(WriteOffDue.class::isInstance).containsExactly(dropLossOf(dropped));
+      assertThat(published()).noneMatch(ExtraDepositPostingRequested.class::isInstance);
+      assertThat(output.getAll()).containsPattern("ERROR .*Extra deposit dropped after its return was sent; a "
+        + "write-off of its loss is recorded for an operator's approval exchangeId=" + SOME_EXCHANGE_ID);
     }
 
     @Test
-    void shouldRecordOneWriteOffWhenTheReturnCompletesAfterTheDrop() {
+    void shouldChangeNothingForADropOfAReturnedRecordReportedAgain() {
+      // given
+      var returned = returned();
+      var dropped = last(returned, returned.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(dropped));
+
+      // when
+      handlerAt(SOME_DEPOSIT_CLOCK).dropExtraDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRecordTheWriteOffWhenTheReturnCompletesAfterTheDrop() {
       // given
       var triggered = returnTriggered();
       var reference = awaited(triggered);
@@ -5474,24 +5495,53 @@ class ExchangeCommandHandlerTest {
       var result = new TransferResult(TransferOutcome.COMPLETED, "0xreturn", null);
       var completed = last(dropped, dropped.extraDepositTransferSteps(EXTRA_TRANSFER_ID, reference, result,
         SOME_DEPOSIT_CLOCK));
-      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(dropped), Optional.of(completed));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(dropped));
       given(exchanges.save(completed)).willReturn(completed);
-      given(writeOffs.record(dropLossOf(completed)))
-        .willReturn(WriteOff.createNew(dropLossOf(completed), SOME_DEPOSIT_CLOCK)
-          .writeOff());
-      var handler = handlerAt(SOME_DEPOSIT_CLOCK);
 
       // when
-      handler.applyExtraDepositTransfer(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference, result);
-      handler.applyExtraDepositTransfer(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference, result);
+      handlerAt(SOME_DEPOSIT_CLOCK).applyExtraDepositTransfer(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference, result);
 
       // then
-      then(exchanges).should(times(1)).save(completed);
-      then(writeOffs).should(times(1)).record(dropLossOf(completed));
+      then(exchanges).should().save(completed);
+      assertThat(published()).filteredOn(WriteOffDue.class::isInstance).containsExactly(dropLossOf(completed));
     }
 
     @Test
-    void shouldRecordNoWriteOffForADropWhileTheReturnIsInFlightOrForAReturnThatThenFails() {
+    void shouldChangeNothingForAReturnResultAppliedAgainToADroppedRecord() {
+      // given
+      var triggered = returnTriggered();
+      var reference = awaited(triggered);
+      var dropped = last(triggered, triggered.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+      var result = new TransferResult(TransferOutcome.COMPLETED, "0xreturn", null);
+      var completed = last(dropped, dropped.extraDepositTransferSteps(EXTRA_TRANSFER_ID, reference, result,
+        SOME_DEPOSIT_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(completed));
+
+      // when
+      handlerAt(SOME_DEPOSIT_CLOCK).applyExtraDepositTransfer(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference, result);
+
+      // then
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRecordNoWriteOffForADropWhileTheReturnIsInFlight() {
+      // given
+      var triggered = returnTriggered();
+      var dropped = last(triggered, triggered.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(triggered));
+      given(exchanges.save(dropped)).willReturn(dropped);
+
+      // when
+      handlerAt(SOME_DEPOSIT_CLOCK).dropExtraDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+      // then
+      then(exchanges).should().save(dropped);
+      assertThat(published()).noneMatch(WriteOffDue.class::isInstance);
+    }
+
+    @Test
+    void shouldRecordNoWriteOffForAReturnThatFailsAfterTheDrop() {
       // given
       var triggered = returnTriggered();
       var reference = awaited(triggered);
@@ -5499,18 +5549,15 @@ class ExchangeCommandHandlerTest {
       var result = new TransferResult(TransferOutcome.FAILED, null, null);
       var failed = last(dropped, dropped.extraDepositTransferSteps(EXTRA_TRANSFER_ID, reference, result,
         SOME_DEPOSIT_CLOCK));
-      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(triggered), Optional.of(dropped));
-      given(exchanges.save(dropped)).willReturn(dropped);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(dropped));
       given(exchanges.save(failed)).willReturn(failed);
-      var handler = handlerAt(SOME_DEPOSIT_CLOCK);
 
       // when
-      handler.dropExtraDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
-      handler.applyExtraDepositTransfer(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference, result);
+      handlerAt(SOME_DEPOSIT_CLOCK).applyExtraDepositTransfer(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference, result);
 
       // then
       then(exchanges).should().save(failed);
-      then(writeOffs).shouldHaveNoInteractions();
+      assertThat(published()).noneMatch(WriteOffDue.class::isInstance);
     }
 
     @Test
@@ -5757,7 +5804,7 @@ class ExchangeCommandHandlerTest {
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
         SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
-        SOME_MARGIN, new ExchangeStateUpdater(), writeOffs, clock);
+        SOME_MARGIN, new ExchangeStateUpdater(), clock);
     }
 
     @Test
@@ -6095,7 +6142,7 @@ class ExchangeCommandHandlerTest {
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
         SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
-        SOME_MARGIN, new ExchangeStateUpdater(), writeOffs, clock);
+        SOME_MARGIN, new ExchangeStateUpdater(), clock);
     }
 
     @Test

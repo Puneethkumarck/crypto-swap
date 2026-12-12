@@ -10,8 +10,10 @@ import static lombok.AccessLevel.PRIVATE;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
+import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
 import com.cryptoswap.exchange.domain.writeoff.model.core.RecordWriteOff;
 import com.cryptoswap.exchange.domain.writeoff.model.core.WriteOff;
 import com.cryptoswap.exchange.domain.writeoff.model.core.WriteOffAction;
@@ -114,5 +116,16 @@ public final class WriteOffFixtures {
 
   public static String retriedReference(WriteOff writeOff, int number) {
     return firstReference(writeOff) + ":" + number;
+  }
+
+  public static RecordWriteOff extraDepositDropLoss(UUID exchangeId, String transferId, CryptoAmount amount) {
+    return new RecordWriteOff(exchangeId + ":" + ExtraDeposit.REFERENCE_MARK + ExtraDeposit.referenceHashOf(transferId)
+      + ":DROPPED", exchangeId, null, amount, LedgerAccount.CUSTODY, ExtraDeposit.DROPPED_AFTER_RETURN);
+  }
+
+  public static RecordWriteOff unassignedDepositDropLoss(String transferId, String depositAddress,
+    CryptoAmount amount) {
+    return new RecordWriteOff(UnassignedDeposit.keyOf(transferId, depositAddress) + ":DROPPED", null, depositAddress,
+      amount, LedgerAccount.CUSTODY, UnassignedDeposit.DROPPED_AFTER_RETURN);
   }
 }

@@ -15,6 +15,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_T
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.wrongAssetSeen;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_DELAY;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_TIMEOUT;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.extraDepositDropLoss;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -39,7 +40,6 @@ import com.cryptoswap.exchange.domain.exchange.model.ledger.EntrySide;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
 import com.cryptoswap.exchange.domain.statemachine.StateMachine;
-import com.cryptoswap.exchange.domain.writeoff.model.core.RecordWriteOff;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
@@ -2489,8 +2489,7 @@ class ExtraDepositTest {
     void shouldOweAWriteOffOfTheDepositCreditingCustodyOnceTheReturnWentOut() {
       // given
       var dropped = dropped(returned());
-      var expected = new RecordWriteOff(PREFIX + ":DROPPED", SOME_EXCHANGE_ID, null, eth("1.25"),
-        LedgerAccount.CUSTODY, ExtraDeposit.DROPPED_AFTER_RETURN);
+      var expected = extraDepositDropLoss(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, eth("1.25"));
 
       // when
       var actual = dropped.dropLoss();
@@ -2510,7 +2509,7 @@ class ExtraDepositTest {
       var actual = completed.dropLoss();
 
       // then
-      assertThat(actual).map(RecordWriteOff::origin).contains(PREFIX + ":DROPPED");
+      assertThat(actual).contains(extraDepositDropLoss(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, eth("1.25")));
     }
 
     @Test

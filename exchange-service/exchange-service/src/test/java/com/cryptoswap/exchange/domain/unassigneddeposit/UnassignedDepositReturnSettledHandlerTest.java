@@ -10,11 +10,11 @@ import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.UN
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnCompleted;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnFailed;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnTriggered;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.unassignedDepositDropLoss;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
-import static org.mockito.Mockito.times;
 
 import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.common.model.Asset;
@@ -27,9 +27,7 @@ import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnSettled;
-import com.cryptoswap.exchange.domain.writeoff.WriteOffCommandHandler;
-import com.cryptoswap.exchange.domain.writeoff.model.core.RecordWriteOff;
-import com.cryptoswap.exchange.domain.writeoff.model.core.WriteOff;
+import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffDue;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -51,15 +49,13 @@ class UnassignedDepositReturnSettledHandlerTest {
   private UnassignedDepositRepository deposits;
   @Mock
   private EventPublisher<StateChangedEvent> publisher;
-  @Mock
-  private WriteOffCommandHandler writeOffs;
 
   private UnassignedDepositReturnSettledHandler handler;
 
   @BeforeEach
   void setUp() {
     handler = new UnassignedDepositReturnSettledHandler(deposits, new UnassignedDepositStateUpdater(), publisher,
-      writeOffs, SOME_DEPOSIT_CLOCK);
+      SOME_DEPOSIT_CLOCK);
   }
 
   @Test
@@ -125,38 +121,39 @@ class UnassignedDepositReturnSettledHandlerTest {
   }
 
   @Test
-  void shouldRecordOneWriteOffWhenTheReturnCompletesAfterTheDrop() {
+  void shouldRecordTheWriteOffWhenTheReturnCompletesAfterTheDrop() {
     // given
     var triggered = returnTriggered();
     var deposit = new UnassignedDepositStateUpdater().apply(triggered, triggered.dropSteps(SOME_DEPOSIT_CLOCK))
       .getLast().unassignedDeposit();
-    var expected = deposit.returnCompleted(RETURN_HASH, FEE_PAID, SOME_DEPOSIT_CLOCK).unassignedDeposit()
-      .returnPostingTriggered(SOME_DEPOSIT_CLOCK).unassignedDeposit();
-    given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit), Optional.of(expected));
-    var writeOff = new RecordWriteOff(KEY + ":DROPPED", null, UNASSIGNED_ADDRESS, DEPOSIT_AMOUNT,
-      LedgerAccount.CUSTODY, UnassignedDeposit.DROPPED_AFTER_RETURN);
-    given(writeOffs.record(writeOff)).willReturn(WriteOff.createNew(writeOff, SOME_DEPOSIT_CLOCK).writeOff());
-    var settled = new UnassignedDepositReturnSettled(REFERENCE, true, RETURN_HASH, FEE_PAID, null);
-
-    // when
-    handler.handle(settled);
-    handler.handle(settled);
-
-    // then
-    then(deposits).should(times(1)).save(expected);
-    then(writeOffs).should(times(1)).record(writeOff);
-  }
-
-  @Test
-  void shouldRecordNoWriteOffForAReturnCompletedWithNoDrop() {
-    // given
-    given(deposits.findByKey(KEY)).willReturn(Optional.of(returnTriggered()));
+    var completed = deposit.returnCompleted(RETURN_HASH, FEE_PAID, SOME_DEPOSIT_CLOCK).unassignedDeposit();
+    var postingTriggered = completed.returnPostingTriggered(SOME_DEPOSIT_CLOCK);
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
 
     // when
     handler.handle(new UnassignedDepositReturnSettled(REFERENCE, true, RETURN_HASH, FEE_PAID, null));
 
     // then
-    then(writeOffs).shouldHaveNoInteractions();
+    then(deposits).should().save(postingTriggered.unassignedDeposit());
+    then(publisher).should().publish(new WriteOffDue(deposit.publicId(), unassignedDepositDropLoss(SOME_TRANSFER_ID,
+      UNASSIGNED_ADDRESS, DEPOSIT_AMOUNT)));
+  }
+
+  @Test
+  void shouldRecordNoWriteOffForAReturnCompletedWithNoDrop() {
+    // given
+    var deposit = returnTriggered();
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
+    var completed = deposit.returnCompleted(RETURN_HASH, FEE_PAID, SOME_DEPOSIT_CLOCK).unassignedDeposit();
+    var triggered = completed.returnPostingTriggered(SOME_DEPOSIT_CLOCK);
+
+    // when
+    handler.handle(new UnassignedDepositReturnSettled(REFERENCE, true, RETURN_HASH, FEE_PAID, null));
+
+    // then
+    then(publisher).should().publish(null);
+    then(publisher).should().publish(Objects.requireNonNull(triggered.event()));
+    then(publisher).shouldHaveNoMoreInteractions();
   }
 
   @Test
@@ -174,7 +171,6 @@ class UnassignedDepositReturnSettledHandlerTest {
 
     // then
     then(deposits).should().save(expected);
-    then(writeOffs).shouldHaveNoInteractions();
     then(publisher).should().publish(new UnassignedDepositPostingRequested(deposit.publicId(), UNASSIGNED_ADDRESS,
       KEY + ":DEPOSIT_DROPPED", UnassignedDeposit.DEPOSIT_DROPPED, List.of(
         new PostingEntry(LedgerAccount.OWED_TO_UNKNOWN_SENDERS, EntrySide.DEBIT, DEPOSIT_AMOUNT),

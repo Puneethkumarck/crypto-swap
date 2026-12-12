@@ -25,6 +25,6 @@ None.
 
 ## Impact
 
-- exchange-service only: `ExtraDeposit`, `UnassignedDeposit`, `ExchangeCommandHandler.dropExtraDeposit` and `applyExtraDepositTransfer`, `UnassignedDepositDroppedHandler`, `UnassignedDepositReturnSettledHandler`, which call `WriteOffCommandHandler.record` in their own transaction.
+- exchange-service only: `ExtraDeposit`, `UnassignedDeposit`, `ExchangeCommandHandler.dropExtraDeposit` and `applyExtraDepositTransfer`, `UnassignedDepositDroppedHandler`, `UnassignedDepositReturnSettledHandler`, which publish a `WriteOffDue` event; the outbox (`OutboxEventPublisher`, `ExchangeOutboxHandler`) records the write-off through `WriteOffCommandHandler.record` in its own transaction.
 - No new route, topic, table, contract or Workflow change: the drop and the result are applied by handlers, and no Workflow history changes.
 - No path under `ledger-service/` or `custody-service/` changes. The change records a loss and sends no funds, so it can merge after its gate.

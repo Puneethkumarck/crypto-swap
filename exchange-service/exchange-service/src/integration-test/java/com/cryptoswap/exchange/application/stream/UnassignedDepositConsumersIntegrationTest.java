@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.application.stream;
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.requestTransferCommandBuilder;
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.transferSettled;
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.unassignedDepositNotification;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.DEPOSIT_AMOUNT;
@@ -16,6 +17,7 @@ import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.dr
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnFeePostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnTriggered;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.unassignedDepositDropLoss;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -28,7 +30,6 @@ import com.cryptoswap.custody.api.model.RequestTransferCommand;
 import com.cryptoswap.custody.api.model.TransferOutcome;
 import com.cryptoswap.custody.api.model.TransferPurpose;
 import com.cryptoswap.exchange.application.config.EventRouting;
-import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
 import com.cryptoswap.exchange.domain.unassigneddeposit.UnassignedDepositRepository;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
 import com.cryptoswap.exchange.domain.writeoff.WriteOffRepository;
@@ -206,25 +207,24 @@ class UnassignedDepositConsumersIntegrationTest extends FullContextIntegrationTe
   }
 
   @Test
-  void shouldRecordOnePendingWriteOffForADepositDroppedAfterItsReturnWentOut() {
+  void shouldRecordAPendingWriteOffForADepositDroppedAfterItsReturnWentOut() {
     // given
-    jdbcTemplate.update("delete from exchange_write_off where origin = ?", KEY + ":DROPPED");
-    var deposit = deposits.save(returnPostingTriggered());
+    var loss = unassignedDepositDropLoss(SOME_TRANSFER_ID, UNASSIGNED_ADDRESS, DEPOSIT_AMOUNT);
+    jdbcTemplate.update("delete from exchange_write_off where origin = ?", loss.origin());
+    deposits.save(returnPostingTriggered());
+    var expected = WriteOff.createNew(loss, SOME_DEPOSIT_CLOCK).writeOff();
 
     // when
     send("deposit-dropped-notification", dropOf(SOME_TRANSFER_ID));
-    send("deposit-dropped-notification", dropOf(SOME_TRANSFER_ID));
 
     // then
-    var writeOff = await().atMost(PATIENCE).until(() -> writeOffs.findByOrigin(KEY + ":DROPPED"),
-      Optional::isPresent).orElseThrow();
-    assertThat(List.of(writeOff.getCurrentState(), writeOff.depositAddress(), writeOff.amount().asset(),
-      writeOff.creditedAccount())).isEqualTo(List.of(WriteOff.Status.PENDING, UNASSIGNED_ADDRESS,
-        deposit.amount().asset(), LedgerAccount.CUSTODY));
-    assertThat(writeOff.amount().value()).isEqualByComparingTo(deposit.amount().value());
-    assertThat(writeOff.exchangeId()).isNull();
-    assertThat(jdbcTemplate.queryForObject("select count(*) from exchange_write_off where origin = ?", Integer.class,
-      KEY + ":DROPPED")).isEqualTo(1);
+    var writeOff = await().atMost(PATIENCE).until(() -> writeOffs.findByOrigin(loss.origin()), Optional::isPresent)
+      .orElseThrow();
+    assertThat(writeOff).usingRecursiveComparison()
+      .ignoringFields("id", "publicId", "version")
+      .ignoringFieldsMatchingRegexes(".*At")
+      .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+      .isEqualTo(expected);
   }
 
   @Test

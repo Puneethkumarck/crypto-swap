@@ -179,21 +179,23 @@ class ExtraDepositBusinessTest extends BusinessTest {
     await().atMost(PATIENCE).until(() -> ops(created).extraDeposits().getFirst().status(),
       status -> status == ExtraDepositStatus.RETURN_POSTING_COMPLETED);
     var origin = referenceOf(created, transferId, "DROPPED");
-
-    // when
     otherServices.send(CustodyTopics.DEPOSIT_DROPPED_NOTIFICATIONS, created.exchangeId().toString(),
       objectMapper.writeValueAsString(new DepositDroppedNotification(created.exchangeId(), created.depositAddress(),
         transferId, "0xextra", AssetCode.ETH, new BigDecimal("0.2"), Instant.now())));
     var pending = await().atMost(PATIENCE).until(() -> writeOffOf(origin), Optional::isPresent).orElseThrow();
+    var postedBeforeApproval = extra.postingsNamed(created, pending.id().toString(), Duration.ofSeconds(3));
+
+    // when
     approve(pending.id());
-    var posting = extra.posting(created, pending.id() + ":WRITE_OFF_POSTING_TRIGGERED");
-    helper.publishPosted(posting);
 
     // then
     assertThat(pending.status()).isEqualTo(WriteOffStatus.PENDING);
+    assertThat(postedBeforeApproval).isEmpty();
+    var posting = extra.posting(created, pending.id() + ":WRITE_OFF_POSTING_TRIGGERED");
     assertThat(posting.entries()).usingRecursiveComparison()
       .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
       .isEqualTo(List.of(debit(Account.LOSSES, Asset.ETH, "0.2"), credit(Account.CUSTODY, Asset.ETH, "0.2")));
+    helper.publishPosted(posting);
     await().atMost(PATIENCE).until(() -> writeOffOf(origin).orElseThrow().status(),
       status -> status == WriteOffStatus.POSTING_COMPLETED);
     assertThat(ops(created).extraDeposits().getFirst().status()).isEqualTo(ExtraDepositStatus.RETURN_POSTING_COMPLETED);

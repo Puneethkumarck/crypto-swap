@@ -5,6 +5,8 @@ import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.confirmin
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_DEADLINE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.WRITE_OFF_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.extraDepositDropLoss;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -17,6 +19,7 @@ import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.domain.exchange.ExchangeWorkflowSignals;
 import com.cryptoswap.exchange.domain.exchange.ExtraDepositWorkflowSignals;
+import com.cryptoswap.exchange.domain.writeoff.WriteOffCommandHandler;
 import com.cryptoswap.exchange.infrastructure.workflow.ApprovalSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
 import com.cryptoswap.exchange.infrastructure.workflow.ExtraDepositSignalEntry;
@@ -64,6 +67,8 @@ class ExchangeOutboxHandlerTest {
   @Mock
   private ExtraDepositWorkflowSignals extraDepositSignals;
   @Mock
+  private WriteOffCommandHandler writeOffs;
+  @Mock
   private StreamBridge streamBridge;
 
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
@@ -82,7 +87,8 @@ class ExchangeOutboxHandlerTest {
   void setUp() {
     var routing = new EventRouting(Map.of(), Map.of(ExchangeStatusChangedEvent.class.getSimpleName(),
       new EventRouting.Route(EventRouting.Channel.KAFKA, TOPIC)));
-    handler = new ExchangeOutboxHandler(workflowStarter, workflowSignals, extraDepositSignals, streamBridge,
+    handler = new ExchangeOutboxHandler(workflowStarter, workflowSignals, extraDepositSignals, writeOffs,
+      streamBridge,
       routing,
       JsonMapper.builder().build(), meterRegistry);
   }
@@ -148,6 +154,19 @@ class ExchangeOutboxHandlerTest {
     // when / then
     assertThatThrownBy(() -> handler.handle(new ExtraDepositSignalEntry(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID),
       METADATA)).isSameAs(failure);
+  }
+
+  @Test
+  void shouldRecordTheWriteOffADueEntryCarries() {
+    // given
+    var loss = extraDepositDropLoss(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, WRITE_OFF_AMOUNT);
+
+    // when
+    handler.handle(WriteOffDueEntry.of(loss), METADATA);
+
+    // then
+    then(writeOffs).should().record(loss);
+    then(streamBridge).shouldHaveNoInteractions();
   }
 
   @Test
