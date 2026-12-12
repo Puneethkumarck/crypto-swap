@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.infrastructure.workflow;
 
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.SHORT_SELL_BACK;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.shortfallOrigin;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.surplusPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_TIMEOUT;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_TIMEOUT;
@@ -24,7 +25,6 @@ import com.cryptoswap.exchange.domain.exchange.model.core.SellBackPostingEnd;
 import com.cryptoswap.exchange.domain.exchange.model.core.SellBackSettlement;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.PayoutSignalMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.VenueOrderSignalMapper;
-import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -88,49 +88,90 @@ class ReturnActivitiesImplTest {
   }
 
   @Test
-  void shouldRecordTheSellBackTimeouts() {
+  void shouldRecordTheSellBackTimeout() {
     // when
     activities.sellBackTimedOut(SOME_EXCHANGE_ID);
-    activities.sellBackPostingTimedOut(SOME_EXCHANGE_ID);
-    activities.surplusPostingTimedOut(SOME_EXCHANGE_ID);
 
     // then
     then(commandHandler).should().sellBackTimedOut(SOME_EXCHANGE_ID);
-    then(commandHandler).should().sellBackPostingTimedOut(SOME_EXCHANGE_ID);
-    then(commandHandler).should().surplusPostingTimedOut(SOME_EXCHANGE_ID);
   }
 
   @Test
-  void shouldRequestTheSellBackPostingAndSayHowItEnded() {
+  void shouldRequestTheSellBackPostingAndSayWhatToWaitFor() {
     // given
     var wait = new ResultWait(SECOND_ORDER_POSTING_REFERENCE, SOME_POSTING_TIMEOUT);
     given(commandHandler.requestSellBackPosting(SOME_EXCHANGE_ID)).willReturn(wait);
+
+    // when
+    var actual = activities.requestSellBackPosting(SOME_EXCHANGE_ID);
+
+    // then
+    assertThat(actual).isEqualTo(wait);
+  }
+
+  @Test
+  void shouldApplyTheSellBackPostingAndSayHowItEnded() {
+    // given
     given(commandHandler.applySellBackPosting(SOME_EXCHANGE_ID, SECOND_ORDER_POSTING_REFERENCE,
       PostingOutcome.POSTED)).willReturn(SellBackPostingEnd.SOLD_BACK);
 
     // when
-    var actual = List.of(activities.requestSellBackPosting(SOME_EXCHANGE_ID), activities.applySellBackPosting(
-      SOME_EXCHANGE_ID, SECOND_ORDER_POSTING_REFERENCE, PostingOutcome.POSTED));
+    var actual = activities.applySellBackPosting(SOME_EXCHANGE_ID, SECOND_ORDER_POSTING_REFERENCE,
+      PostingOutcome.POSTED);
 
     // then
-    assertThat(actual).containsExactly(wait, SellBackPostingEnd.SOLD_BACK);
+    assertThat(actual).isEqualTo(SellBackPostingEnd.SOLD_BACK);
   }
 
   @Test
-  void shouldSettleTheSellBackAndApplyItsResults() {
+  void shouldRecordTheSellBackPostingTimeout() {
+    // when
+    activities.sellBackPostingTimedOut(SOME_EXCHANGE_ID);
+
+    // then
+    then(commandHandler).should().sellBackPostingTimedOut(SOME_EXCHANGE_ID);
+  }
+
+  @Test
+  void shouldSettleTheSellBackAndSayWhatToWaitFor() {
     // given
     var settlement = SellBackSettlement.shortfall(shortfallOrigin(SOME_EXCHANGE_ID));
     given(commandHandler.settleSellBack(SOME_EXCHANGE_ID)).willReturn(settlement);
 
     // when
     var actual = activities.settleSellBack(SOME_EXCHANGE_ID);
-    activities.applyShortfall(SOME_EXCHANGE_ID, shortfallOrigin(SOME_EXCHANGE_ID), true);
-    activities.applySurplusPosting(SOME_EXCHANGE_ID, "surplus", PostingOutcome.REFUSED);
 
     // then
     assertThat(actual).isEqualTo(settlement);
+  }
+
+  @Test
+  void shouldApplyTheShortfallsResult() {
+    // when
+    activities.applyShortfall(SOME_EXCHANGE_ID, shortfallOrigin(SOME_EXCHANGE_ID), true);
+
+    // then
     then(commandHandler).should().applyShortfall(SOME_EXCHANGE_ID, shortfallOrigin(SOME_EXCHANGE_ID), true);
-    then(commandHandler).should().applySurplusPosting(SOME_EXCHANGE_ID, "surplus", PostingOutcome.REFUSED);
+  }
+
+  @Test
+  void shouldApplyTheSurplusPostingsResult() {
+    // when
+    activities.applySurplusPosting(SOME_EXCHANGE_ID, surplusPostingReference(SOME_EXCHANGE_ID),
+      PostingOutcome.REFUSED);
+
+    // then
+    then(commandHandler).should().applySurplusPosting(SOME_EXCHANGE_ID, surplusPostingReference(SOME_EXCHANGE_ID),
+      PostingOutcome.REFUSED);
+  }
+
+  @Test
+  void shouldRecordTheSurplusPostingTimeout() {
+    // when
+    activities.surplusPostingTimedOut(SOME_EXCHANGE_ID);
+
+    // then
+    then(commandHandler).should().surplusPostingTimedOut(SOME_EXCHANGE_ID);
   }
 
   @Test

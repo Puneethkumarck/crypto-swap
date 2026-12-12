@@ -28,7 +28,6 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrde
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
@@ -2564,15 +2563,15 @@ class ExchangeWorkflowImplTest {
         sellBackSettled(SOLD_BACK);
         posted(SELL_BACK_POSTING, PostingOutcome.POSTED);
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(returns).should().settleSellBack(EXCHANGE_ID));
+        shortfallSettled("another-origin", true);
 
         // when
-        shortfallSettled("another-origin", true);
         environment.sleep(Duration.ofDays(30));
 
         // then
-        assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
-        then(returns).should(never()).applyShortfall(eq(EXCHANGE_ID), any(), anyBoolean());
-        then(refundScreening).should(never()).requestVenueReturnScreening(EXCHANGE_ID);
+        assertThat(new Waiting(status(), invocationsOf(returns, "applyShortfall"),
+          invocationsOf(refundScreening, "requestVenueReturnScreening"))).isEqualTo(new Waiting(
+            WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING, 0, 0));
       }
 
       @Test
@@ -2694,9 +2693,8 @@ class ExchangeWorkflowImplTest {
         client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
 
         // then
-        then(returns).should(never()).applyShortfall(eq(EXCHANGE_ID), any(), anyBoolean());
-        then(returns).should(never()).applySurplusPosting(eq(EXCHANGE_ID), any(), any());
-        then(returns).should().applyVenueReturnPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+        assertThat(List.of(invocationsOf(returns, "applyShortfall"), invocationsOf(returns, "applySurplusPosting"),
+          invocationsOf(returns, "applyVenueReturnPosting"))).containsExactly(0L, 0L, 1L);
       }
 
       @Test
@@ -2734,6 +2732,9 @@ class ExchangeWorkflowImplTest {
 
         // then
         then(returns).should(times(2)).requestSellBack(EXCHANGE_ID);
+      }
+
+      private record Waiting(WorkflowExecutionStatus status, long shortfallsApplied, long returnsScreened) {
       }
 
       private void returned() {

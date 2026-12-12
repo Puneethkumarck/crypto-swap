@@ -31,6 +31,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHAN
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_VENUE_FEES;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.retried;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_TIME;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FAILED_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.SECOND_ORDER_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.SECOND_ORDER_REFERENCE;
@@ -48,6 +49,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnSurplusPo
 import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
 import com.cryptoswap.exchange.domain.writeoff.model.core.RecordWriteOff;
 import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffDue;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
@@ -64,36 +66,43 @@ class ExchangeSellBackTest {
 
     @Test
     void shouldRecordAFilledSellBackAsCompleted() {
+      // given
+      var selling = sellingBackExchange();
+      var completed = withStages(settledAs(selling, SHORT_SELL_BACK), Exchange.Stage.VENUE_SELL_BACK_COMPLETED);
+
       // when
-      var actual = apply(sellingBackExchange(), sellingBackExchange().sellBackResultSteps(SHORT_SELL_BACK,
-        SOME_SWEEP_CLOCK)).getLast().exchange();
+      var actual = apply(selling, selling.sellBackResultSteps(SHORT_SELL_BACK, SOME_SWEEP_CLOCK));
 
       // then
-      assertThat(actual).extracting(Exchange::getCurrentState, Exchange::lastSellBack).containsExactly(
-        Exchange.Stage.VENUE_SELL_BACK_COMPLETED, VenueOrder.requested(2, SECOND_ORDER_REFERENCE,
-          SOME_SELL_BACK_AMOUNT, Asset.BTC).settled(SHORT_SELL_BACK));
+      assertThat(actual).usingRecursiveComparison().isEqualTo(List.of(new ExchangeChangeResult(completed, null)));
     }
 
     @Test
     void shouldStopASellBackThatSoldNothing() {
+      // given
+      var selling = sellingBackExchange();
+      var completed = withStages(settledAs(selling, UNFILLED_SELL_BACK), Exchange.Stage.VENUE_SELL_BACK_COMPLETED);
+      var expected = List.of(new ExchangeChangeResult(completed, null), new ExchangeChangeResult(withStages(
+        completed, Exchange.Stage.VENUE_SELL_BACK_FAILED), null));
+
       // when
-      var actual = sellBackSettled(sellingBackExchange(), UNFILLED_SELL_BACK).stream()
-        .map(result -> result.exchange().getCurrentState()).toList();
+      var actual = apply(selling, selling.sellBackResultSteps(UNFILLED_SELL_BACK, SOME_SWEEP_CLOCK));
 
       // then
-      assertThat(actual).containsExactly(Exchange.Stage.VENUE_SELL_BACK_COMPLETED,
-        Exchange.Stage.VENUE_SELL_BACK_FAILED);
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
     }
 
     @Test
     void shouldStopARejectedSellBack() {
+      // given
+      var selling = sellingBackExchange();
+      var failed = withStages(settledAs(selling, FAILED_ORDER), Exchange.Stage.VENUE_SELL_BACK_FAILED);
+
       // when
-      var actual = sellBackSettledExchange(FAILED_ORDER);
+      var actual = apply(selling, selling.sellBackResultSteps(FAILED_ORDER, SOME_SWEEP_CLOCK));
 
       // then
-      assertThat(actual).extracting(Exchange::getCurrentState, exchange -> Objects.requireNonNull(
-        exchange.lastSellBack()).state()).containsExactly(Exchange.Stage.VENUE_SELL_BACK_FAILED,
-          VenueOrderState.FAILED);
+      assertThat(actual).usingRecursiveComparison().isEqualTo(List.of(new ExchangeChangeResult(failed, null)));
     }
 
     @Test
@@ -139,15 +148,21 @@ class ExchangeSellBackTest {
     }
 
     @Test
-    void shouldLeaveTheForwardFiguresOutOfTheSellBack() {
-      // given
-      var settled = sellBackSettledExchange(SHORT_SELL_BACK);
-
+    void shouldLeaveTheSellBackOutOfWhatIsSoldBack() {
       // when
-      var actual = List.of(settled.sellBackAmount(), settled.venueFees());
+      var actual = sellBackSettledExchange(SHORT_SELL_BACK).sellBackAmount();
 
       // then
-      assertThat(actual).containsExactly(SOME_SELL_BACK_AMOUNT, SOME_PAYOUT_VENUE_FEES);
+      assertThat(actual).isEqualTo(SOME_SELL_BACK_AMOUNT);
+    }
+
+    @Test
+    void shouldLeaveTheSellBackOutOfTheForwardVenueFees() {
+      // when
+      var actual = sellBackSettledExchange(SHORT_SELL_BACK).venueFees();
+
+      // then
+      assertThat(actual).isEqualTo(SOME_PAYOUT_VENUE_FEES);
     }
   }
 
@@ -217,13 +232,17 @@ class ExchangeSellBackTest {
 
     @Test
     void shouldPostTheSellBackWithTheForwardVenueFeesWithheldFromTheGuest() {
+      // given
+      var settled = sellBackSettledExchange(SHORT_SELL_BACK);
+      var expected = new ExchangeChangeResult(withStages(settled, Exchange.Stage.VENUE_SELL_BACK_POSTING_TRIGGERED),
+        new SellBackPostingRequested(SOME_EXCHANGE_ID, SECOND_ORDER_POSTING_REFERENCE, 2, SOME_SELL_BACK_AMOUNT,
+          btc("0.49"), btc("0.0005"), eth("0"), SOME_PAYOUT_VENUE_FEES));
+
       // when
-      var actual = sellBackSettledExchange(SHORT_SELL_BACK).requestSellBackPosting(SOME_SWEEP_CLOCK);
+      var actual = settled.requestSellBackPosting(SOME_SWEEP_CLOCK);
 
       // then
-      assertThat(actual.event()).isEqualTo(new SellBackPostingRequested(SOME_EXCHANGE_ID,
-        SECOND_ORDER_POSTING_REFERENCE, 2, SOME_SELL_BACK_AMOUNT, btc("0.49"), btc("0.0005"), eth("0"),
-        SOME_PAYOUT_VENUE_FEES));
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
     }
 
     @Test
@@ -255,28 +274,44 @@ class ExchangeSellBackTest {
 
     @Test
     void shouldStopForTheRemainderOnceAPartFillIsPosted() {
+      // given
+      var posting = sellBackPostingExchange(PART_FILLED_SELL_BACK);
+      var posted = withStages(posting, Exchange.Stage.VENUE_SELL_BACK_POSTING_COMPLETED);
+      var expected = List.of(new ExchangeChangeResult(posted, null), new ExchangeChangeResult(withStages(posted,
+        Exchange.Stage.VENUE_SELL_BACK_FAILED), null));
+
       // when
-      var actual = sellBackPosted(sellBackPostingExchange(PART_FILLED_SELL_BACK), PostingOutcome.POSTED).stream()
-        .map(result -> result.exchange().getCurrentState()).toList();
+      var actual = sellBackPosted(posting, PostingOutcome.POSTED);
 
       // then
-      assertThat(actual).containsExactly(Exchange.Stage.VENUE_SELL_BACK_POSTING_COMPLETED,
-        Exchange.Stage.VENUE_SELL_BACK_FAILED);
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
     }
 
     @Test
-    void shouldStopARefusedSellBackPostingAndPostItUnderTheSecondReference() {
+    void shouldStopARefusedSellBackPosting() {
+      // given
+      var posting = sellBackPostingExchange(SHORT_SELL_BACK);
+      var refused = withStages(posting.toBuilder().refusedPostings(List.of(SECOND_ORDER_POSTING_REFERENCE)).build(),
+        Exchange.Stage.VENUE_SELL_BACK_POSTING_FAILED);
+
+      // when
+      var actual = sellBackPosted(posting, PostingOutcome.REFUSED);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(List.of(new ExchangeChangeResult(refused, null)));
+    }
+
+    @Test
+    void shouldPostARefusedSellBackUnderTheSecondReferenceOnARetry() {
       // given
       var refused = sellBackPosted(sellBackPostingExchange(SHORT_SELL_BACK), PostingOutcome.REFUSED).getLast()
         .exchange();
 
       // when
-      var actual = retried(refused);
+      var actual = retried(refused).sellBackPostingReference();
 
       // then
-      assertThat(List.of(refused.getCurrentState().name(), actual.getCurrentState().name(),
-        actual.sellBackPostingReference())).containsExactly("VENUE_SELL_BACK_POSTING_FAILED",
-          "VENUE_SELL_BACK_POSTING_TRIGGERED", SECOND_ORDER_POSTING_REFERENCE + ":2");
+      assertThat(actual).isEqualTo(SECOND_ORDER_POSTING_REFERENCE + ":2");
     }
 
     @Test
@@ -298,38 +333,51 @@ class ExchangeSellBackTest {
 
     @Test
     void shouldWriteOffAShortfall() {
+      // given
+      var posted = sellBackPostedExchange(SHORT_SELL_BACK);
+      var expected = new ExchangeChangeResult(withStages(posted, Exchange.Stage.VENUE_RETURN_SHORTFALL_TRIGGERED),
+        new WriteOffDue(SOME_EXCHANGE_ID, new RecordWriteOff(shortfallOrigin(SOME_EXCHANGE_ID), SOME_EXCHANGE_ID,
+          null, SOME_SHORTFALL, LedgerAccount.OWED_TO_GUESTS, SHORTFALL_REASON)));
+
       // when
-      var actual = soldBackSettled(sellBackPostedExchange(SHORT_SELL_BACK)).getLast();
+      var actual = soldBackSettled(posted);
 
       // then
-      assertThat(actual).extracting(result -> result.exchange().getCurrentState(), ExchangeChangeResult::event)
-        .containsExactly(Exchange.Stage.VENUE_RETURN_SHORTFALL_TRIGGERED, new WriteOffDue(SOME_EXCHANGE_ID,
-          new RecordWriteOff(shortfallOrigin(SOME_EXCHANGE_ID), SOME_EXCHANGE_ID, null, SOME_SHORTFALL,
-            LedgerAccount.OWED_TO_GUESTS, SHORTFALL_REASON)));
+      assertThat(actual).usingRecursiveComparison().isEqualTo(List.of(expected));
     }
 
     @Test
     void shouldPostASurplusToMargin() {
+      // given
+      var posted = sellBackPostedExchange(SURPLUS_SELL_BACK);
+      var expected = new ExchangeChangeResult(withStages(posted,
+        Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_TRIGGERED),
+        new VenueReturnSurplusPostingRequested(
+          SOME_EXCHANGE_ID, surplusPostingReference(SOME_EXCHANGE_ID), SOME_SURPLUS));
+
       // when
-      var actual = soldBackSettled(sellBackPostedExchange(SURPLUS_SELL_BACK)).getLast();
+      var actual = soldBackSettled(posted);
 
       // then
-      assertThat(actual).extracting(result -> result.exchange().getCurrentState(), ExchangeChangeResult::event)
-        .containsExactly(Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_TRIGGERED,
-          new VenueReturnSurplusPostingRequested(SOME_EXCHANGE_ID, surplusPostingReference(SOME_EXCHANGE_ID),
-            SOME_SURPLUS));
+      assertThat(actual).usingRecursiveComparison().isEqualTo(List.of(expected));
+    }
+
+    @Test
+    void shouldSettleNothingWhenTheYieldMatchesTheSweep() {
+      // when
+      var actual = sellBackPostedExchange(EVEN_SELL_BACK).sellBackSettlementSteps(SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
     }
 
     @Test
     void shouldGoStraightOnToTheReturnWhenTheYieldMatchesTheSweep() {
-      // given
-      var even = sellBackPostedExchange(EVEN_SELL_BACK);
-
       // when
-      var actual = List.of(even.sellBackSettlementSteps(SOME_SWEEP_CLOCK).isEmpty(), even.awaitsVenueReturnRequest());
+      var actual = sellBackPostedExchange(EVEN_SELL_BACK).awaitsVenueReturnRequest();
 
       // then
-      assertThat(actual).containsExactly(true, true);
+      assertThat(actual).isTrue();
     }
 
     @Test
@@ -366,12 +414,16 @@ class ExchangeSellBackTest {
 
     @Test
     void shouldStopWhenTheShortfallIsRejected() {
+      // given
+      var pending = shortfallPendingExchange();
+      var rejected = withStages(pending, Exchange.Stage.VENUE_RETURN_SHORTFALL_FAILED);
+
       // when
-      var actual = shortfallSettledExchange(false);
+      var actual = apply(pending, pending.shortfallResultSteps(shortfallOrigin(SOME_EXCHANGE_ID), false,
+        SOME_SWEEP_CLOCK));
 
       // then
-      assertThat(List.of(actual.getCurrentState(), actual.isDelayed())).containsExactly(
-        Exchange.Stage.VENUE_RETURN_SHORTFALL_FAILED, true);
+      assertThat(actual).usingRecursiveComparison().isEqualTo(List.of(new ExchangeChangeResult(rejected, null)));
     }
 
     @Test
@@ -422,19 +474,32 @@ class ExchangeSellBackTest {
     }
 
     @Test
-    void shouldStopARefusedSurplusPostingAndPostItUnderTheSecondReference() {
+    void shouldStopARefusedSurplusPosting() {
+      // given
+      var posting = surplusPostingExchange();
+      var refused = withStages(posting.toBuilder().refusedPostings(List.of(surplusPostingReference(SOME_EXCHANGE_ID)))
+        .build(), Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_FAILED);
+
+      // when
+      var actual = apply(posting, posting.surplusPostingSteps(surplusPostingReference(SOME_EXCHANGE_ID),
+        PostingOutcome.REFUSED, SOME_SWEEP_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(List.of(new ExchangeChangeResult(refused, null)));
+    }
+
+    @Test
+    void shouldPostARefusedSurplusUnderTheSecondReferenceOnARetry() {
       // given
       var posting = surplusPostingExchange();
       var refused = apply(posting, posting.surplusPostingSteps(surplusPostingReference(SOME_EXCHANGE_ID),
         PostingOutcome.REFUSED, SOME_SWEEP_CLOCK)).getLast().exchange();
 
       // when
-      var actual = retried(refused);
+      var actual = retried(refused).surplusPostingReference();
 
       // then
-      assertThat(List.of(refused.getCurrentState().name(), actual.getCurrentState().name(),
-        actual.surplusPostingReference())).containsExactly("VENUE_RETURN_SURPLUS_POSTING_FAILED",
-          "VENUE_RETURN_SURPLUS_POSTING_TRIGGERED", surplusPostingReference(SOME_EXCHANGE_ID) + ":2");
+      assertThat(actual).isEqualTo(surplusPostingReference(SOME_EXCHANGE_ID) + ":2");
     }
 
     @Test
@@ -445,6 +510,20 @@ class ExchangeSellBackTest {
       // then
       assertThat(actual).isEqualTo(surplusPostingReference(SOME_EXCHANGE_ID));
     }
+  }
+
+  private static Exchange settledAs(Exchange selling, VenueOrderResult result) {
+    var orders = new ArrayList<>(selling.venueOrders());
+    orders.set(orders.size() - 1, orders.getLast().settled(result));
+    return selling.toBuilder().venueOrders(List.copyOf(orders)).build();
+  }
+
+  private static Exchange withStages(Exchange exchange, Exchange.Stage... stages) {
+    var history = new ArrayList<>(exchange.stageHistory());
+    for (var stage : stages) {
+      history.add(StageHistory.newStage(stage, SOME_SWEEP_TIME));
+    }
+    return exchange.toBuilder().stageHistory(List.copyOf(history)).build();
   }
 
   private static List<ExchangeChangeResult> apply(Exchange exchange,
