@@ -277,7 +277,7 @@ public final class OpsExchangeFixtures {
         .toList(),
       deposit.reportDue(), deposit.reportMadeAt().orElse(null), deposit.refundPending(),
       deposit.awaitingAddressSince(), holdingResponseOf(deposit, deposit.holdingMove(), ExtraDeposit.Step.HOLD),
-      holdingResponseOf(deposit, deposit.holdingRefund(), ExtraDeposit.Step.CLAIM));
+      holdingResponseOf(deposit, deposit.holdingRefund(), ExtraDeposit.Step.CLAIM), deposit.wasClosed());
   }
 
   private static @Nullable OpsExtraDepositHoldingTransferResponse holdingResponseOf(ExtraDeposit deposit,

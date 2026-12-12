@@ -15,6 +15,8 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHAN
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withClosedAndDroppedExtraDepositRefused;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withMovedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withPostedExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreeningCooldownDeposit;
@@ -95,6 +97,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.RecoveryOrder;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -189,6 +192,21 @@ class OpsExchangeMapperTest {
     assertThat(actual.pendingOrder()).isEqualTo(new OpsExtraDepositOrderResponse(OpsExtraDepositOrderKind.RETURN,
       "0xdestination", "Guest asked", "alice", new CryptoAmountResponse("0.001", Asset.ETH),
       Instant.parse("2026-12-11T10:00:00Z")));
+  }
+
+  @Test
+  void shouldShowTheDropOfARecordAnOperatorClosed() {
+    // given
+    var exchange = withClosedAndDroppedExtraDepositRefused(createdExchange());
+    var record = exchange.requireExtraDeposit(EXTRA_TRANSFER_ID);
+
+    // when
+    var actual = mapper.toResponse(exchange).extraDeposits().getFirst();
+
+    // then
+    assertThat(List.of(actual.closed(), actual.status(), actual.droppedAt(), actual.retryOffered(), actual.open()))
+      .isEqualTo(List.of(true, ExtraDepositStatus.DROP_POSTING_FAILED, Objects.requireNonNull(record.droppedAt()),
+        true, false));
   }
 
   @Test

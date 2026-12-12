@@ -198,6 +198,7 @@ public record ExtraDeposit(
       Set.of(Status.HOLDING_MOVE_COMPLETED, Status.HOLDING_MOVE_FAILED), StateMachine.noAction())
     .withTransitionsFrom(Status.HOLDING_MOVE_FAILED, Set.of(Status.REFUND_ADDRESS_MISSING, Status.CLOSED),
       StateMachine.noAction())
+    .withTransition(Status.CLOSED, Status.DROP_POSTING_TRIGGERED, ExtraDeposit::dropPostingRequest)
     .withTransition(Status.HOLDING_MOVE_FAILED, Status.DROP_POSTING_TRIGGERED, ExtraDeposit::dropPostingRequest)
     .withTransition(Status.HOLDING_MOVE_COMPLETED, Status.HOLDING_POSTING_TRIGGERED,
       ExtraDeposit::holdingPostingRequest)
@@ -349,7 +350,11 @@ public record ExtraDeposit(
   }
 
   public boolean isSettled() {
-    return SETTLED.contains(getCurrentState());
+    return SETTLED.contains(getCurrentState()) || wasClosed();
+  }
+
+  public boolean wasClosed() {
+    return timesEntered(Status.CLOSED) > 0;
   }
 
   public boolean keepsTheAddress() {
@@ -576,7 +581,7 @@ public record ExtraDeposit(
 
   public boolean offersRetry() {
     return REFUSED_POSTINGS.contains(getCurrentState()) || FAILED_HOLDING_TRANSFERS.contains(getCurrentState())
-      || (delayed && awaitedStep().isPresent());
+      || ((delayed || wasClosed()) && awaitedStep().isPresent());
   }
 
   public List<Function<ExtraDeposit, ExtraDepositChange>> reportedSteps(SeenDeposit seen) {
@@ -594,6 +599,10 @@ public record ExtraDeposit(
     var at = clock.instant().truncatedTo(ChronoUnit.MICROS);
     if (getCurrentState() == Status.CONFIRMING) {
       return List.of(deposit -> deposit.toBuilder().droppedAt(at).build().changeState(Status.DROPPED,
+        UserDetails.SYSTEM_USER, DROPPED_REASON, clock));
+    }
+    if (getCurrentState() == Status.CLOSED) {
+      return List.of(deposit -> deposit.toBuilder().droppedAt(at).build().changeState(Status.DROP_POSTING_TRIGGERED,
         UserDetails.SYSTEM_USER, DROPPED_REASON, clock));
     }
     return List.of(deposit -> new ExtraDepositChange(deposit.toBuilder().droppedAt(at).build(), null));
@@ -813,7 +822,7 @@ public record ExtraDeposit(
       case HOLDING_MOVE_FAILED -> changeState(Status.REFUND_ADDRESS_MISSING, operator, reason, clock);
       case HOLDING_REFUND_FAILED -> changeState(Status.HOLDING_POSTING_COMPLETED, operator, reason, clock);
       default -> {
-        if (!delayed || awaitedStep().isEmpty()) {
+        if (!(delayed || wasClosed()) || awaitedStep().isEmpty()) {
           yield new ExtraDepositChange(this, null);
         }
         var again = toBuilder().delayed(false).build();

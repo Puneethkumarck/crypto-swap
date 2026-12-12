@@ -230,6 +230,92 @@ class ExchangeExtraDepositTest {
   }
 
   @Nested
+  class ClosedThenDropped {
+
+    private static final String PREFIX = SOME_EXCHANGE_ID + ":X" + ExtraDeposit.referenceHashOf(EXTRA_TRANSFER_ID);
+
+    private static ExtraDepositPostingRequested dropPosting(String reference) {
+      return new ExtraDepositPostingRequested(SOME_EXCHANGE_ID, reference, ExtraDeposit.DEPOSIT_DROPPED, List.of(
+        new PostingEntry(LedgerAccount.OWED_TO_GUESTS, EntrySide.DEBIT, cryptoAmount("1.25", Asset.ETH)),
+        new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, cryptoAmount("1.25", Asset.ETH))));
+    }
+
+    private static Exchange dropped(Exchange closed) {
+      return last(closed, closed.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+    }
+
+    private static Exchange refused(Exchange dropped) {
+      return last(dropped, dropped.extraDepositPostedSteps(EXTRA_TRANSFER_ID, PREFIX + ":DROPPED:1",
+        PostingOutcome.REFUSED, SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK));
+    }
+
+    @Test
+    void shouldRequestTheReversalWithNoWorkflowSignalAndTheStatusUnchanged() {
+      // given
+      var closed = closed(withPostedRecord(createdExchange()), SOME_DEPOSIT_CLOCK);
+
+      // when
+      var actual = run(closed, closed.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual.stream().map(ExchangeChangeResult::event).filter(Objects::nonNull).toList())
+        .isEqualTo(List.of(dropPosting(PREFIX + ":DROPPED:1")));
+      assertThat(actual.getLast().exchange().status()).isEqualTo(closed.status());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PostingOutcome.class)
+    void shouldKeepTheStatusThroughTheReversalsResult(PostingOutcome outcome) {
+      // given
+      var dropped = dropped(closed(withPostedRecord(createdExchange()), SOME_DEPOSIT_CLOCK));
+
+      // when
+      var actual = run(dropped, dropped.extraDepositPostedSteps(EXTRA_TRANSFER_ID, PREFIX + ":DROPPED:1", outcome,
+        SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual.stream().map(ExchangeChangeResult::event).filter(Objects::nonNull).toList()).isEmpty();
+      assertThat(actual.getLast().exchange().status()).isEqualTo(dropped.status());
+    }
+
+    @Test
+    void shouldCarryOutTheRetryOfARefusedReversalAtOnce() {
+      // given
+      var refused = refused(dropped(closed(withPostedRecord(createdExchange()), SOME_DEPOSIT_CLOCK)));
+      var depositId = refused.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
+      var retry = new ExtraDepositOrder(ExtraDepositOrderKind.RETRY, "closed-retry", null, "Ledger fixed",
+        "ops-alice", null, SOME_DEPOSIT_TIME, false);
+
+      var ordered = refused.orderExtraDeposit(depositId, retry);
+
+      // when
+      var actual = run(ordered.exchange(), ordered.exchange().closedExtraDepositDueSteps(depositId,
+        SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(ordered.event()).isNull();
+      assertThat(actual.stream().map(ExchangeChangeResult::event).filter(Objects::nonNull).toList())
+        .isEqualTo(List.of(dropPosting(PREFIX + ":DROPPED:2")));
+      assertThat(actual.getLast().exchange().requireExtraDeposit(EXTRA_TRANSFER_ID).getCurrentState())
+        .isEqualTo(ExtraDeposit.Status.DROP_POSTING_TRIGGERED);
+      assertThat(actual.getLast().exchange().requireExtraDeposit(EXTRA_TRANSFER_ID).pendingOrder()).isEmpty();
+    }
+
+    @Test
+    void shouldCarryOutNothingAtOnceForARecordNotClosed() {
+      // given
+      var posted = withPostedRecord(createdExchange());
+      var depositId = posted.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
+
+      // when
+      var actual = posted.closedExtraDepositDueSteps(depositId, SOME_DEPOSIT_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+  }
+
+  @Nested
   class AddressHoldAndRelease {
 
     @Test

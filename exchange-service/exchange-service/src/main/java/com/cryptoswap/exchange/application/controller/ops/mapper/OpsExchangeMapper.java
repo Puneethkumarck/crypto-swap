@@ -95,6 +95,7 @@ public interface OpsExchangeMapper {
   @Mapping(target = "returnable", expression = "java(deposit.isReturnable())")
   @Mapping(target = "retryOffered", expression = "java(deposit.offersRetry())")
   @Mapping(target = "open", expression = "java(deposit.countsAsOpen())")
+  @Mapping(target = "closed", expression = "java(deposit.wasClosed())")
   @Mapping(target = "pendingOrder", expression = "java(deposit.pendingOrder().map(this::toResponse).orElse(null))")
   @Mapping(target = "underReview", expression = "java(deposit.underReview())")
   @Mapping(target = "reportDue", expression = "java(deposit.reportDue())")

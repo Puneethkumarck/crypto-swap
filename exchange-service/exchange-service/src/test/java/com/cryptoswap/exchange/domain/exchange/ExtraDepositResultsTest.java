@@ -6,6 +6,7 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withClosedAndDroppedExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.wrongAssetSeen;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
@@ -34,6 +35,8 @@ class ExtraDepositResultsTest {
   private ExchangeRepository exchanges;
   @Mock
   private ExtraDepositWorkflowSignals signals;
+  @Mock
+  private ExchangeCommandHandler commandHandler;
 
   @InjectMocks
   private ExtraDepositResults results;
@@ -55,6 +58,38 @@ class ExtraDepositResultsTest {
     // then
     assertThat(actual).isTrue();
     then(signals).should().postingResult(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, REFERENCE, PostingOutcome.POSTED);
+  }
+
+  @Test
+  void shouldApplyAPostingResultOfARecordAnOperatorClosedWithNoWorkflow() {
+    // given
+    var reference = SOME_EXCHANGE_ID + ":X" + ExtraDeposit.referenceHashOf(EXTRA_TRANSFER_ID) + ":DROPPED:1";
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID))
+      .willReturn(Optional.of(withClosedAndDroppedExtraDeposit(createdExchange())));
+
+    // when
+    var actual = results.postingResult(SOME_EXCHANGE_ID, reference, PostingOutcome.POSTED);
+
+    // then
+    assertThat(actual).isTrue();
+    then(commandHandler).should().applyExtraDepositPosting(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference,
+      PostingOutcome.POSTED);
+    then(signals).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldDropAPostingResultAClosedRecordDoesNotAwait() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID))
+      .willReturn(Optional.of(withClosedAndDroppedExtraDeposit(createdExchange())));
+
+    // when
+    var actual = results.postingResult(SOME_EXCHANGE_ID, REFERENCE, PostingOutcome.POSTED);
+
+    // then
+    assertThat(actual).isTrue();
+    then(commandHandler).shouldHaveNoInteractions();
+    then(signals).shouldHaveNoInteractions();
   }
 
   @Test

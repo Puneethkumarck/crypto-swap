@@ -479,7 +479,7 @@ public record Exchange(
     if (known.isEmpty()) {
       return List.of();
     }
-    return onExtraDeposit(transferId, known.get().droppedSteps(clock), true, null, clock);
+    return onExtraDeposit(transferId, known.get().droppedSteps(clock), !known.get().wasClosed(), null, clock);
   }
 
   public List<Function<Exchange, ExchangeChangeResult>> extraDepositDueSteps(String transferId, RefundFeeQuote fee,
@@ -517,7 +517,18 @@ public record Exchange(
     if (record.isReplayOf(order)) {
       return new ExchangeChangeResult(this, null);
     }
-    return withExtraDeposit(record.ordered(order), new ExtraDepositChanged(publicId, record.transferId()));
+    return withExtraDeposit(record.ordered(order), record.wasClosed()
+      ? null
+      : new ExtraDepositChanged(publicId, record.transferId()));
+  }
+
+  public List<Function<Exchange, ExchangeChangeResult>> closedExtraDepositDueSteps(UUID depositId, Clock clock) {
+    var record = extraDepositById(depositId).filter(ExtraDeposit::wasClosed);
+    if (record.isEmpty()) {
+      return List.of();
+    }
+    return onExtraDeposit(record.get().transferId(), record.get().dueSteps(refundAddress, RefundFeeQuote.NOT_READ,
+      clock), false, null, clock);
   }
 
   private List<Function<Exchange, ExchangeChangeResult>> onExtraDeposit(String transferId,
