@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.domain.exchange;
 
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.EXTRA_DEPOSIT_MINIMUMS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
@@ -7,6 +8,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHAN
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withClosedAndDroppedExtraDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withReopenedExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.wrongAssetSeen;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
@@ -74,6 +76,23 @@ class ExtraDepositResultsTest {
     assertThat(actual).isTrue();
     then(commandHandler).should().applyExtraDepositPosting(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference,
       PostingOutcome.POSTED);
+    then(signals).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldApplyTheDepositPostingResultOfAReopenedRecordWithNoWorkflow() {
+    // given
+    var reference = SOME_EXCHANGE_ID + ":X" + ExtraDeposit.referenceHashOf(EXTRA_TRANSFER_ID) + ":DEPOSIT:1";
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID))
+      .willReturn(Optional.of(withReopenedExtraDeposit(finishedCoolingExchange())));
+
+    // when
+    var actual = results.postingResult(SOME_EXCHANGE_ID, reference, PostingOutcome.REFUSED);
+
+    // then
+    assertThat(actual).isTrue();
+    then(commandHandler).should().applyExtraDepositPosting(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference,
+      PostingOutcome.REFUSED);
     then(signals).shouldHaveNoInteractions();
   }
 

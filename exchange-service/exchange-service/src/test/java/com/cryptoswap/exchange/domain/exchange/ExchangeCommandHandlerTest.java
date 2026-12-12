@@ -63,9 +63,12 @@ import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.SOME_CO
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.SOME_COOLDOWN_REFUND_FEE;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownScreeningReference;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.sameAssetSeen;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withClosedConfirmingExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withConfirmingExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withPostedExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withRefundedCooldownDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withReopenedExtraDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withReopenedExtraDepositPosted;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreenedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreeningCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withWaitingCooldownDeposit;
@@ -211,6 +214,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 
@@ -265,6 +269,9 @@ import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnRequested;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.EntrySide;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -5393,6 +5400,87 @@ class ExchangeCommandHandlerTest {
 
       // then
       assertThat(output).contains("ERROR").contains("Extra deposit dropped after an operator closed it");
+    }
+
+    @Test
+    void shouldReopenARecordClosedWhileConfirmingOnceAndAlertAnOperator(CapturedOutput output) {
+      // given
+      var closed = withClosedConfirmingExtraDeposit(finishedCoolingExchange());
+      var reopened = last(closed, closed.depositSteps(wrongAssetSeen(12), REQUIRED_CONFIRMATIONS,
+        EXTRA_DEPOSIT_MINIMUMS, SOME_COOLDOWN_END_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(closed), Optional.of(reopened));
+      given(exchanges.save(reopened)).willReturn(reopened);
+      var handler = handlerAt(SOME_COOLDOWN_END_CLOCK);
+      var amount = wrongAssetSeen(12).amount();
+      var posting = new ExtraDepositPostingRequested(SOME_EXCHANGE_ID, SOME_EXCHANGE_ID + ":X"
+        + ExtraDeposit.referenceHashOf(EXTRA_TRANSFER_ID) + ":DEPOSIT:1", ExtraDeposit.DEPOSIT_RECEIVED,
+        List.of(
+          new PostingEntry(LedgerAccount.CUSTODY, EntrySide.DEBIT, amount),
+          new PostingEntry(LedgerAccount.OWED_TO_GUESTS, EntrySide.CREDIT, amount)));
+      var changed = new ExtraDepositChanged(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+      // when
+      handler.recordDeposit(SOME_EXCHANGE_ID, wrongAssetSeen(12));
+      handler.recordDeposit(SOME_EXCHANGE_ID, wrongAssetSeen(12));
+
+      // then
+      then(exchanges).should(times(1)).save(reopened);
+      then(eventPublisher).should(times(1)).publish(posting);
+      then(eventPublisher).should(never()).publish(changed);
+      assertThat(output).contains("ERROR").contains("Extra deposit confirmed after an operator closed it");
+    }
+
+    @ParameterizedTest
+    @EnumSource(PostingOutcome.class)
+    void shouldApplyTheDepositPostingResultOfAReopenedRecord(PostingOutcome outcome) {
+      // given
+      var reopened = withReopenedExtraDeposit(finishedCoolingExchange());
+      var reference = reopened.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
+      var expected = last(reopened, reopened.extraDepositPostedSteps(EXTRA_TRANSFER_ID, reference, outcome,
+        SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_END_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(reopened));
+      given(exchanges.save(expected)).willReturn(expected);
+
+      // when
+      handlerAt(SOME_COOLDOWN_END_CLOCK).applyExtraDepositPosting(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference,
+        outcome);
+
+      // then
+      then(exchanges).should().save(expected);
+    }
+
+    @Test
+    void shouldDropARecordClosedWhileConfirmingWithNoPosting(CapturedOutput output) {
+      // given
+      var closed = withClosedConfirmingExtraDeposit(finishedCoolingExchange());
+      var dropped = last(closed, closed.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_COOLDOWN_END_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(closed));
+      given(exchanges.save(dropped)).willReturn(dropped);
+
+      // when
+      handlerAt(SOME_COOLDOWN_END_CLOCK).dropExtraDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+      // then
+      then(exchanges).should().save(dropped);
+      assertThat(mockingDetails(eventPublisher).getInvocations().stream().map(each -> each.getArgument(0))
+        .filter(Objects::nonNull).toList()).isEmpty();
+      assertThat(output).contains("closed it while confirming; nothing was posted")
+        .doesNotContain("its deposit Posting is reversed");
+    }
+
+    @Test
+    void shouldAlertAnOperatorToTheDropOfAReopenedRecord(CapturedOutput output) {
+      // given
+      var posted = withReopenedExtraDepositPosted(finishedCoolingExchange(), PostingOutcome.POSTED);
+      var dropped = last(posted, posted.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_COOLDOWN_END_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posted));
+      given(exchanges.save(dropped)).willReturn(dropped);
+
+      // when
+      handlerAt(SOME_COOLDOWN_END_CLOCK).dropExtraDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+      // then
+      assertThat(output).contains("ERROR").contains("Extra deposit dropped after a late confirmation reopened it");
     }
 
     @Test

@@ -12,9 +12,9 @@
 
 ## 3. Handlers and logs
 
-- [ ] 3.1 `ExchangeCommandHandlerTest`: `recordDeposit` of a late confirmation saves and publishes the Posting request once (`shouldWriteNothing…` for the report applied again); `applyExtraDepositPosting` moves a reopened record to `DEPOSIT_POSTING_COMPLETED` or `_FAILED`; `dropExtraDeposit` of a record closed while confirming saves `DROPPED` and publishes nothing. Then log the reopen at ERROR in `recordDeposit` and split the drop log by outcome. Verify: the test class passes.
-- [ ] 3.2 `ExchangeOperatorCommandHandlerTest`: a close of a `CONFIRMING` record before the cooldown's end throws before anything is saved, published or audited; a retry of a reopened `DEPOSIT_POSTING_FAILED` record is carried out in the request under `…:DEPOSIT:2`. Verify: the test class passes.
-- [ ] 3.3 `ExtraDepositResultsTest`: a `…:DEPOSIT:1` result for a reopened record goes to `applyExtraDepositPosting`, not to the Workflow. Verify: the test class passes.
+- [x] 3.1 `ExchangeCommandHandlerTest`: `recordDeposit` of a late confirmation saves and publishes the Posting request once (`shouldWriteNothing…` for the report applied again); `applyExtraDepositPosting` moves a reopened record to `DEPOSIT_POSTING_COMPLETED` or `_FAILED`; `dropExtraDeposit` of a record closed while confirming saves `DROPPED` and publishes nothing. Then log the reopen at ERROR in `recordDeposit` and split the drop log by outcome. Verify: the test class passes.
+- [x] 3.2 `ExchangeOperatorCommandHandlerTest`: a close of a `CONFIRMING` record before the cooldown's end throws before anything is saved, published or audited; a retry of a reopened `DEPOSIT_POSTING_FAILED` record is carried out in the request under `…:DEPOSIT:2`. Verify: the test class passes.
+- [x] 3.3 `ExtraDepositResultsTest`: a `…:DEPOSIT:1` result for a reopened record goes to `applyExtraDepositPosting`, not to the Workflow. Verify: the test class passes.
 
 ## 4. Routes and business tests
 
