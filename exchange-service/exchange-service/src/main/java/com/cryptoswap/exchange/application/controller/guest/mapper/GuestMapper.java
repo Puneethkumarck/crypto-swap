@@ -107,7 +107,8 @@ public interface GuestMapper {
   default LaterDepositResponse toLaterDeposit(ExtraDeposit deposit, LaterDepositState state) {
     var sent = state == LaterDepositState.REFUNDED ? deposit.refundSent().orElse(null) : null;
     return new LaterDepositResponse(toResponse(deposit.amount()), deposit.firstSeenAt(),
-      LaterDepositRefundState.valueOf(state.name()), sent == null ? null : toResponse(sent.amount()),
+      LaterDepositRefundState.valueOf(state.name()), state == LaterDepositState.REFUNDING && deposit.refundStopped(),
+      sent == null ? null : toResponse(sent.amount()),
       sent == null ? null : sent.transactionHash());
   }
 

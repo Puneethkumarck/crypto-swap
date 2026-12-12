@@ -509,7 +509,7 @@ function RefundPending({
 }
 
 // What the Guest is told of each later deposit to the Deposit Address (#170): one line by its state, never why it is
-// checked or what a check found.
+// checked or what a check found. A refund waiting for an operator also says it is taking longer than usual (#208).
 const LATER_DEPOSIT_STATES: Record<string, string> = {
   CHECKING: "Being checked before it can be refunded.",
   NO_REFUND_ADDRESS: "Waiting for your Refund Address.",
@@ -557,6 +557,8 @@ function LaterDeposits({
         {laterDeposits.map((deposit) => (
           <li key={`${deposit.receivedAt}-${deposit.amount.value}`}>
             {`${deposit.amount.value} ${deposit.amount.asset}: ${LATER_DEPOSIT_STATES[deposit.state] ?? ""}`}
+            {deposit.delayed &&
+              " The refund is taking longer than usual. Our team has been told and is looking into it."}
             {deposit.state === "REFUNDED" &&
               deposit.refundedAmount &&
               ` ${deposit.refundedAmount.value} ${deposit.refundedAmount.asset} sent; network fees were deducted.`}

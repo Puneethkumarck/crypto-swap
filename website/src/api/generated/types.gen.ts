@@ -92,6 +92,7 @@ export type ExchangeResponse = {
 
 export type LaterDepositResponse = {
     amount?: CryptoAmountResponse;
+    delayed?: boolean;
     receivedAt?: string;
     refundedAmount?: CryptoAmountResponse;
     state?: 'CHECKING' | 'NO_REFUND_ADDRESS' | 'ADDRESS_HELD' | 'REFUNDING' | 'REFUNDED' | 'NOTHING_TO_REFUND';

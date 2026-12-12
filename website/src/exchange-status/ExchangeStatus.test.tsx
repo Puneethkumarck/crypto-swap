@@ -893,6 +893,27 @@ describe("ExchangeStatus", () => {
       expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     });
 
+    it("says a later deposit's refund waiting for an operator is taking longer than usual", async () => {
+      expiredWith(laterDeposit("REFUNDING", { delayed: true }));
+
+      open();
+
+      const line = await screen.findByText("0.3 BTC: Being refunded to your Refund Address.", { exact: false });
+      expect(line.closest("li")).toHaveTextContent(
+        "0.3 BTC: Being refunded to your Refund Address. The refund is taking longer than usual. Our team has been told and is looking into it.",
+      );
+      expect(line.closest("li")?.textContent).not.toMatch(/screen|refus|held|hold|fee/i);
+    });
+
+    it("says nothing of a delay for a later deposit that is not delayed", async () => {
+      expiredWith(laterDeposit("REFUNDING"));
+
+      open();
+
+      expect(await screen.findByText("0.3 BTC: Being refunded to your Refund Address.")).toBeVisible();
+      expect(screen.queryByText("taking longer than usual", { exact: false })).not.toBeInTheDocument();
+    });
+
     it("says what a refunded later deposit sent", async () => {
       expiredWith(
         laterDeposit("REFUNDED", { refundedAmount: { value: "0.2998", asset: "BTC" }, transactionHash: "0xrefund" }),

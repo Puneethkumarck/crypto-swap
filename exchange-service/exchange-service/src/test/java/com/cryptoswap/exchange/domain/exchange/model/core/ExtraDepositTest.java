@@ -2455,6 +2455,40 @@ class ExtraDepositTest {
       assertThat(actual.event()).extracting("reference").isEqualTo(PREFIX + ":DROPPED:1");
     }
 
+    static Stream<ExtraDeposit> refundsStoppedForAnOperator() {
+      var asked = refundScreening(cryptoAmount("0.3", Asset.BTC));
+      return Stream.of(refundScreened(asked, ScreeningDecision.HOLD, RefundFeeQuote.NOT_READ),
+        refundScreened(asked, ScreeningDecision.REFUSE, RefundFeeQuote.NOT_READ),
+        asked.timedOut(REFUND_SCREENING_1).deposit(),
+        refundScreened(asked, ScreeningDecision.PROCEED, RefundFeeQuote.REFUSED),
+        refundScreened(asked, ScreeningDecision.PROCEED, RefundFeeQuote.of(cryptoAmount("0.3", Asset.BTC))));
+    }
+
+    @ParameterizedTest
+    @MethodSource("refundsStoppedForAnOperator")
+    void shouldStopTheRefundForAnOperator(ExtraDeposit deposit) {
+      // when
+      var actual = deposit.refundStopped();
+
+      // then
+      assertThat(actual).isTrue();
+    }
+
+    static Stream<ExtraDeposit> refundsNotStopped() {
+      return Stream.of(refundScreening(cryptoAmount("0.3", Asset.BTC)),
+        withStatus(ExtraDepositTest.posted(), ExtraDeposit.Status.REFUND_UNAVAILABLE));
+    }
+
+    @ParameterizedTest
+    @MethodSource("refundsNotStopped")
+    void shouldNotStopTheRefundWhileTheScreeningIsAwaitedOrForAnIrregularDeposit(ExtraDeposit deposit) {
+      // when
+      var actual = deposit.refundStopped();
+
+      // then
+      assertThat(actual).isFalse();
+    }
+
     @Test
     void shouldRestartTheCooldownOnlyOnceSettledAndNotDropped() {
       // given
