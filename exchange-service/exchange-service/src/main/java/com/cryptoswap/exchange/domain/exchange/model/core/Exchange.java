@@ -511,9 +511,9 @@ public record Exchange(
     return onExtraDeposit(transferId, known.get().droppedSteps(clock), !known.get().wasClosed(), null, clock);
   }
 
-  public List<Function<Exchange, ExchangeChangeResult>> extraDepositDueSteps(String transferId, RefundFeeQuote fee,
+  public List<Function<Exchange, ExchangeChangeResult>> extraDepositDueSteps(String transferId,
     AddressCooldown cooldown, Clock clock) {
-    return onExtraDeposit(transferId, requireExtraDeposit(transferId).dueSteps(refundAddress, fee, clock), false,
+    return onExtraDeposit(transferId, requireExtraDeposit(transferId).dueSteps(refundAddress, clock), false,
       cooldown, clock);
   }
 
@@ -530,9 +530,9 @@ public record Exchange(
   }
 
   public List<Function<Exchange, ExchangeChangeResult>> extraDepositScreenedSteps(String transferId,
-    String reference, ScreeningDecision decision, Clock clock) {
-    return onExtraDeposit(transferId, requireExtraDeposit(transferId).screenedSteps(reference, decision, clock),
-      false, null, clock);
+    String reference, ScreeningDecision decision, RefundFeeQuote fee, AddressCooldown cooldown, Clock clock) {
+    return onExtraDeposit(transferId, requireExtraDeposit(transferId).screenedSteps(reference, decision,
+      refundAddress, fee, clock), false, cooldown, clock);
   }
 
   public ExchangeChangeResult extraDepositTimedOut(String transferId, String reference) {
@@ -561,8 +561,8 @@ public record Exchange(
     if (record.isEmpty()) {
       return List.of();
     }
-    return onExtraDeposit(record.get().transferId(), record.get().dueSteps(refundAddress, RefundFeeQuote.NOT_READ,
-      clock), false, null, clock);
+    return onExtraDeposit(record.get().transferId(), record.get().dueSteps(refundAddress, clock), false,
+      null, clock);
   }
 
   private List<Function<Exchange, ExchangeChangeResult>> onExtraDeposit(String transferId,
@@ -664,10 +664,13 @@ public record Exchange(
   }
 
   public List<StateChangedEvent> extraDepositsToldOfRefundAddress(Exchange after) {
-    if (refundAddress != null || after.refundAddress() == null) {
+    var given = after.refundAddress();
+    if (given == null || given.equals(refundAddress)) {
       return List.of();
     }
-    return extraDeposits.stream().filter(each -> each.canBeToldOfRefundAddress(false))
+    var wasMissing = refundAddress == null;
+    return extraDeposits.stream()
+      .filter(each -> (wasMissing && each.canBeToldOfRefundAddress(false)) || each.screensRefundAddress())
       .<StateChangedEvent>map(each -> new ExtraDepositChanged(publicId, each.transferId())).toList();
   }
 
@@ -1572,7 +1575,8 @@ public record Exchange(
       || (refundNotYetRequested()
         && somethingWillBeRefunded()
         && !refundUnderWayForAddressOnFile())
-      || anExtraDepositCanBeToldOfARefundAddress();
+      || anExtraDepositCanBeToldOfARefundAddress()
+      || (extraDeposits.stream().anyMatch(ExtraDeposit::refundScreeningStopped) && !refundUnderWayForAddressOnFile());
   }
 
   private boolean refundNotYetRequested() {

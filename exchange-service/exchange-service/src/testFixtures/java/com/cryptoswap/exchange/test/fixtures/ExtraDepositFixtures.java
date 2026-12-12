@@ -64,7 +64,7 @@ public final class ExtraDepositFixtures {
       EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK)).getLast().exchange();
     var triggered = updater
       .apply(opened,
-        opened.extraDepositDueSteps(transferId, RefundFeeQuote.NOT_READ, SOME_ADDRESS_COOLDOWN,
+        opened.extraDepositDueSteps(transferId, SOME_ADDRESS_COOLDOWN,
           SOME_DEPOSIT_CLOCK))
       .getLast()
       .exchange();
@@ -80,8 +80,9 @@ public final class ExtraDepositFixtures {
     var ordered = posted.orderExtraDeposit(depositId, new ExtraDepositOrder(ExtraDepositOrderKind.RETURN,
       "fee-refused-first-return", SOME_REFUND_ADDRESS, "Guest asked", "alice", cryptoAmount("0.002", Asset.ETH),
       SOME_DEPOSIT_CLOCK.instant(), false), SOME_DEPOSIT_CLOCK).exchange();
-    var triggered = updater.apply(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
-      SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK)).getLast().exchange();
+    var triggered = updater
+      .apply(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK))
+      .getLast().exchange();
     var send = triggered.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
     var failed = updater.apply(triggered, triggered.extraDepositTransferSteps(EXTRA_TRANSFER_ID, send,
       new TransferResult(TransferOutcome.FAILED, null, cryptoAmount("0.0007", Asset.ETH)), SOME_DEPOSIT_CLOCK))
@@ -98,8 +99,9 @@ public final class ExtraDepositFixtures {
     var ordered = posted.orderExtraDeposit(depositId, new ExtraDepositOrder(ExtraDepositOrderKind.CLOSE,
       "closed-by-hand", null, "Returned by hand", "alice", null, SOME_DEPOSIT_CLOCK.instant(), false),
       SOME_DEPOSIT_CLOCK).exchange();
-    var closed = updater.apply(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
-      SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK)).getLast().exchange();
+    var closed = updater
+      .apply(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK))
+      .getLast().exchange();
     return updater.apply(closed, closed.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK)).getLast()
       .exchange();
   }
@@ -125,8 +127,9 @@ public final class ExtraDepositFixtures {
     var depositId = opened.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
     var ordered = opened.orderExtraDeposit(depositId, closeWhileConfirmingOrder(), SOME_COOLDOWN_END_CLOCK)
       .exchange();
-    return updater.apply(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
-      SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_END_CLOCK)).getLast().exchange();
+    return updater
+      .apply(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_END_CLOCK))
+      .getLast().exchange();
   }
 
   public static Exchange withReopenedExtraDeposit(Exchange cooling) {
@@ -153,11 +156,11 @@ public final class ExtraDepositFixtures {
     var updater = new ExchangeStateUpdater();
     var opened = updater.apply(cooling, cooling.depositSteps(sameAssetSeen(12), REQUIRED_CONFIRMATIONS,
       EXTRA_DEPOSIT_MINIMUMS, SOME_COOLDOWN_START_CLOCK)).getLast().exchange();
-    var triggered = due(opened, RefundFeeQuote.NOT_READ);
+    var triggered = due(opened);
     var reference = triggered.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
     var posted = updater.apply(triggered, triggered.extraDepositPostedSteps(EXTRA_TRANSFER_ID, reference,
       PostingOutcome.POSTED, SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_START_CLOCK)).getLast().exchange();
-    return due(posted, RefundFeeQuote.NOT_READ);
+    return due(posted);
   }
 
   public static String cooldownScreeningReference(Exchange exchange) {
@@ -167,7 +170,8 @@ public final class ExtraDepositFixtures {
   public static Exchange withScreenedCooldownDeposit(Exchange cooling) {
     var screening = withScreeningCooldownDeposit(cooling);
     return new ExchangeStateUpdater().apply(screening, screening.extraDepositScreenedSteps(EXTRA_TRANSFER_ID,
-      cooldownScreeningReference(screening), ScreeningDecision.PROCEED, SOME_COOLDOWN_START_CLOCK)).getLast()
+      cooldownScreeningReference(screening), ScreeningDecision.PROCEED, RefundFeeQuote.NOT_READ, SOME_ADDRESS_COOLDOWN,
+      SOME_COOLDOWN_START_CLOCK)).getLast()
       .exchange();
   }
 
@@ -176,7 +180,7 @@ public final class ExtraDepositFixtures {
   public static final String SOME_HOLDING_MOVE_HASH = "4c6e8a0b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0f1a3c5e7f9b1d3f5a";
 
   public static Exchange withWaitingCooldownDeposit(Exchange coolingWithoutRefundAddress) {
-    return due(withScreenedCooldownDeposit(coolingWithoutRefundAddress), RefundFeeQuote.NOT_READ);
+    return due(withScreenedCooldownDeposit(coolingWithoutRefundAddress));
   }
 
   public static Exchange withMoveFailedCooldownDeposit(Exchange coolingWithoutRefundAddress) {
@@ -208,7 +212,8 @@ public final class ExtraDepositFixtures {
   public static Exchange withHeldCooldownDeposit(Exchange cooling, ScreeningDecision decision) {
     var screening = withScreeningCooldownDeposit(cooling);
     return new ExchangeStateUpdater().apply(screening, screening.extraDepositScreenedSteps(EXTRA_TRANSFER_ID,
-      cooldownScreeningReference(screening), decision, SOME_COOLDOWN_START_CLOCK)).getLast().exchange();
+      cooldownScreeningReference(screening), decision, RefundFeeQuote.NOT_READ, SOME_ADDRESS_COOLDOWN,
+      SOME_COOLDOWN_START_CLOCK)).getLast().exchange();
   }
 
   public static CooldownReviewAction cooldownReview(CooldownReviewAction.Kind kind, String idempotencyKey,
@@ -233,7 +238,8 @@ public final class ExtraDepositFixtures {
 
   public static Exchange withRefundedCooldownDeposit(Exchange cooling, Clock clock) {
     var updater = new ExchangeStateUpdater();
-    var triggered = due(withScreenedCooldownDeposit(cooling), RefundFeeQuote.of(SOME_COOLDOWN_REFUND_FEE));
+    var triggered = refundScreened(withRefundScreeningCooldownDeposit(cooling), ScreeningDecision.PROCEED,
+      RefundFeeQuote.of(SOME_COOLDOWN_REFUND_FEE));
     var sending = triggered.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
     var sent = updater.apply(triggered, triggered.extraDepositTransferSteps(EXTRA_TRANSFER_ID, sending,
       new TransferResult(TransferOutcome.COMPLETED, EXTRA_TRANSACTION_HASH, null), clock)).getLast().exchange();
@@ -242,8 +248,27 @@ public final class ExtraDepositFixtures {
       SOME_ADDRESS_COOLDOWN, clock)).getLast().exchange();
   }
 
-  private static Exchange due(Exchange exchange, RefundFeeQuote fee) {
-    return new ExchangeStateUpdater().apply(exchange, exchange.extraDepositDueSteps(EXTRA_TRANSFER_ID, fee,
+  public static String cooldownRefundScreeningReference(Exchange exchange, int number) {
+    return exchange.publicId() + ":X" + ExtraDeposit.referenceHashOf(EXTRA_TRANSFER_ID) + ":ADDRESS:"
+      + number;
+  }
+
+  public static Exchange withRefundScreeningCooldownDeposit(Exchange cooling) {
+    return due(withScreenedCooldownDeposit(cooling));
+  }
+
+  public static Exchange withRefundScreeningMovedCooldownDeposit(Exchange coolingWithoutRefundAddress) {
+    return due(withAddressForMovedCooldownDeposit(coolingWithoutRefundAddress));
+  }
+
+  public static Exchange refundScreened(Exchange screening, ScreeningDecision decision, RefundFeeQuote fee) {
+    var reference = screening.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
+    return new ExchangeStateUpdater().apply(screening, screening.extraDepositScreenedSteps(EXTRA_TRANSFER_ID,
+      reference, decision, fee, SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_START_CLOCK)).getLast().exchange();
+  }
+
+  private static Exchange due(Exchange exchange) {
+    return new ExchangeStateUpdater().apply(exchange, exchange.extraDepositDueSteps(EXTRA_TRANSFER_ID,
       SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_START_CLOCK)).getLast().exchange();
   }
 }

@@ -36,6 +36,7 @@ import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotActionableException;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
+import com.cryptoswap.exchange.domain.exchange.model.events.AddressScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositAddressReleaseRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
@@ -79,7 +80,7 @@ class ExchangeExtraDepositTest {
   private static Exchange withPostedRecord(Exchange exchange) {
     var opened = last(exchange, exchange.depositSteps(wrongAssetSeen(12), REQUIRED_CONFIRMATIONS,
       EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK));
-    var triggered = last(opened, opened.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
+    var triggered = last(opened, opened.extraDepositDueSteps(EXTRA_TRANSFER_ID,
       SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK));
     var reference = triggered.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
     return last(triggered,
@@ -96,7 +97,7 @@ class ExchangeExtraDepositTest {
     var depositId = exchange.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
     var ordered = exchange.orderExtraDeposit(depositId, closeOrder(), SOME_DEPOSIT_CLOCK).exchange();
     return last(ordered,
-      ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ, SOME_ADDRESS_COOLDOWN, clock));
+      ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, SOME_ADDRESS_COOLDOWN, clock));
   }
 
   @Nested
@@ -190,7 +191,7 @@ class ExchangeExtraDepositTest {
       var ordered = open.orderExtraDeposit(depositId, closeOrder(), SOME_DEPOSIT_CLOCK).exchange();
 
       // when
-      var actual = run(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
+      var actual = run(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID,
         SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK));
 
       // then
@@ -343,7 +344,7 @@ class ExchangeExtraDepositTest {
       var ordered = held.orderExtraDeposit(depositId, closeOrder(), SOME_DEPOSIT_CLOCK).exchange();
 
       // when
-      var actual = run(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
+      var actual = run(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID,
         SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_END_CLOCK));
 
       // then
@@ -364,7 +365,7 @@ class ExchangeExtraDepositTest {
       var ordered = twoOpen.orderExtraDeposit(depositId, closeOrder(), SOME_DEPOSIT_CLOCK).exchange();
 
       // when
-      var actual = run(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
+      var actual = run(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID,
         SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_END_CLOCK));
 
       // then
@@ -419,7 +420,7 @@ class ExchangeExtraDepositTest {
 
     private static List<ExchangeChangeResult> closing(Exchange exchange) {
       var ordered = ordered(exchange, SOME_COOLDOWN_END_CLOCK).exchange();
-      return run(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
+      return run(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID,
         SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_END_CLOCK));
     }
 
@@ -569,8 +570,14 @@ class ExchangeExtraDepositTest {
         SOME_COOLDOWN_START_CLOCK));
     }
 
-    private static Exchange due(Exchange exchange, RefundFeeQuote fee, Clock clock) {
-      return last(exchange, exchange.extraDepositDueSteps(EXTRA_TRANSFER_ID, fee, SOME_ADDRESS_COOLDOWN, clock));
+    private static Exchange due(Exchange exchange, Clock clock) {
+      return last(exchange, exchange.extraDepositDueSteps(EXTRA_TRANSFER_ID, SOME_ADDRESS_COOLDOWN, clock));
+    }
+
+    private static Exchange refundSent(Exchange exchange, RefundFeeQuote fee, Clock clock) {
+      var asked = due(exchange, clock);
+      return last(asked, asked.extraDepositScreenedSteps(EXTRA_TRANSFER_ID, awaited(asked), ScreeningDecision.PROCEED,
+        fee, SOME_ADDRESS_COOLDOWN, clock));
     }
 
     private static String awaited(Exchange exchange) {
@@ -578,23 +585,26 @@ class ExchangeExtraDepositTest {
     }
 
     private static Exchange posted(Exchange exchange) {
-      var triggered = due(opened(exchange), RefundFeeQuote.NOT_READ, SOME_COOLDOWN_START_CLOCK);
+      var triggered = due(opened(exchange), SOME_COOLDOWN_START_CLOCK);
       return last(triggered, triggered.extraDepositPostedSteps(EXTRA_TRANSFER_ID, awaited(triggered),
         PostingOutcome.POSTED, SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_START_CLOCK));
     }
 
     private static Exchange screening(Exchange exchange) {
-      return due(posted(exchange), RefundFeeQuote.NOT_READ, SOME_COOLDOWN_START_CLOCK);
+      return due(posted(exchange), SOME_COOLDOWN_START_CLOCK);
     }
 
     private static Exchange screened(Exchange exchange, ScreeningDecision decision) {
       var asked = screening(exchange);
-      return last(asked, asked.extraDepositScreenedSteps(EXTRA_TRANSFER_ID, awaited(asked), decision,
-        SOME_COOLDOWN_START_CLOCK));
+      return last(asked,
+        asked.extraDepositScreenedSteps(EXTRA_TRANSFER_ID, awaited(asked), decision, RefundFeeQuote.NOT_READ,
+          SOME_ADDRESS_COOLDOWN,
+          SOME_COOLDOWN_START_CLOCK));
     }
 
     private static Exchange refundTriggered(Exchange exchange) {
-      return due(screened(exchange, ScreeningDecision.PROCEED), RefundFeeQuote.of(BTC_FEE), SOME_COOLDOWN_START_CLOCK);
+      return refundSent(screened(exchange, ScreeningDecision.PROCEED), RefundFeeQuote.of(BTC_FEE),
+        SOME_COOLDOWN_START_CLOCK);
     }
 
     private static Exchange refundPosted(Exchange exchange, Clock clock) {
@@ -662,7 +672,7 @@ class ExchangeExtraDepositTest {
       var posted = posted(finishedCoolingExchange());
 
       // when
-      var actual = run(posted, posted.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
+      var actual = run(posted, posted.extraDepositDueSteps(EXTRA_TRANSFER_ID,
         SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_START_CLOCK));
 
       // then
@@ -679,13 +689,33 @@ class ExchangeExtraDepositTest {
     }
 
     @Test
-    void shouldRefundTheDepositLessTheFeeToTheRefundAddressOnceScreened() {
+    void shouldScreenTheRefundAddressBeforeTheRefundOnceTheDepositIsScreened() {
       // given
       var screened = screened(finishedCoolingExchange(), ScreeningDecision.PROCEED);
 
       // when
-      var actual = run(screened, screened.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.of(BTC_FEE),
+      var actual = run(screened, screened.extraDepositDueSteps(EXTRA_TRANSFER_ID,
         SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_START_CLOCK));
+
+      // then
+      var after = actual.getLast().exchange();
+      assertThat(record(after).getCurrentState()).isEqualTo(ExtraDeposit.Status.REFUND_SCREENING_TRIGGERED);
+      assertThat(record(after).depositReturn()).isNull();
+      assertThat(actual.stream().map(ExchangeChangeResult::event).filter(Objects::nonNull).toList())
+        .containsExactly(new AddressScreeningRequested(SOME_EXCHANGE_ID, awaited(after), Asset.BTC,
+          SOME_REFUND_ADDRESS));
+      assertThat(awaited(after)).endsWith(":ADDRESS:1");
+      assertThat(after.status()).isEqualTo(Exchange.Status.FINISHED);
+    }
+
+    @Test
+    void shouldRefundTheDepositLessTheFeeToTheRefundAddressOnceItIsScreened() {
+      // given
+      var screening = due(screened(finishedCoolingExchange(), ScreeningDecision.PROCEED), SOME_COOLDOWN_START_CLOCK);
+
+      // when
+      var actual = run(screening, screening.extraDepositScreenedSteps(EXTRA_TRANSFER_ID, awaited(screening),
+        ScreeningDecision.PROCEED, RefundFeeQuote.of(BTC_FEE), SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_START_CLOCK));
 
       // then
       var refund = Objects.requireNonNull(record(actual.getLast().exchange()).depositReturn());
@@ -694,7 +724,7 @@ class ExchangeExtraDepositTest {
       assertThat(refund.withheld()).isEqualTo(BTC_FEE);
       assertThat(actual.stream().map(ExchangeChangeResult::event).filter(Objects::nonNull).toList())
         .containsExactly(new ExtraDepositReturnRequested(SOME_EXCHANGE_ID, awaited(actual.getLast().exchange()),
-          EXTRA_TRANSFER_ID, screened.depositAddress(), SOME_REFUND_ADDRESS, cryptoAmount("0.2999", Asset.BTC)));
+          EXTRA_TRANSFER_ID, screening.depositAddress(), SOME_REFUND_ADDRESS, cryptoAmount("0.2999", Asset.BTC)));
       assertThat(actual.getLast().exchange().status()).isEqualTo(Exchange.Status.FINISHED);
     }
 
@@ -721,8 +751,10 @@ class ExchangeExtraDepositTest {
       var asked = screening(finishedCoolingExchange());
 
       // when
-      var actual = run(asked, asked.extraDepositScreenedSteps(EXTRA_TRANSFER_ID, awaited(asked), ScreeningDecision.HOLD,
-        SOME_COOLDOWN_START_CLOCK));
+      var actual = run(asked,
+        asked.extraDepositScreenedSteps(EXTRA_TRANSFER_ID, awaited(asked), ScreeningDecision.HOLD,
+          RefundFeeQuote.NOT_READ, SOME_ADDRESS_COOLDOWN,
+          SOME_COOLDOWN_START_CLOCK));
 
       // then
       assertThat(actual.stream().map(ExchangeChangeResult::event).filter(Objects::nonNull).toList())
@@ -759,7 +791,7 @@ class ExchangeExtraDepositTest {
       var decided = last(held, held.reviewCooldownDepositSteps(EXTRA_TRANSFER_ID,
         review(CooldownReviewAction.Kind.REFUND, record(held).heldScreeningReference().orElseThrow(), false),
         SOME_COOLDOWN_START_CLOCK));
-      var triggered = due(decided, RefundFeeQuote.of(BTC_FEE), SOME_COOLDOWN_START_CLOCK);
+      var triggered = refundSent(decided, RefundFeeQuote.of(BTC_FEE), SOME_COOLDOWN_START_CLOCK);
       var sent = last(triggered, triggered.extraDepositTransferSteps(EXTRA_TRANSFER_ID, awaited(triggered),
         new TransferResult(TransferOutcome.COMPLETED, REFUND_HASH, null), SOME_COOLDOWN_START_CLOCK));
 
@@ -790,7 +822,7 @@ class ExchangeExtraDepositTest {
       // then
       assertThat(actual.status()).isEqualTo(Exchange.Status.VERIFYING);
       assertThat(actual.verifyingReason()).isEqualTo(VerifyingReason.DEPOSIT_REVIEW);
-      assertThat(actual.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ, SOME_ADDRESS_COOLDOWN,
+      assertThat(actual.extraDepositDueSteps(EXTRA_TRANSFER_ID, SOME_ADDRESS_COOLDOWN,
         SOME_COOLDOWN_START_CLOCK)).isEmpty();
     }
 
@@ -801,7 +833,7 @@ class ExchangeExtraDepositTest {
         .build();
 
       // when
-      var actual = run(screened, screened.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
+      var actual = run(screened, screened.extraDepositDueSteps(EXTRA_TRANSFER_ID,
         SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_START_CLOCK));
 
       // then
@@ -818,11 +850,11 @@ class ExchangeExtraDepositTest {
     @MethodSource("com.cryptoswap.exchange.domain.exchange.model.core.ExchangeExtraDepositTest#unusableFees")
     void shouldStopWhenNoFeeBelowTheAmountIsKnown(RefundFeeQuote fee) {
       // given
-      var screened = screened(finishedCoolingExchange(), ScreeningDecision.PROCEED);
+      var screening = due(screened(finishedCoolingExchange(), ScreeningDecision.PROCEED), SOME_COOLDOWN_START_CLOCK);
 
       // when
-      var actual = run(screened, screened.extraDepositDueSteps(EXTRA_TRANSFER_ID, fee, SOME_ADDRESS_COOLDOWN,
-        SOME_COOLDOWN_START_CLOCK));
+      var actual = run(screening, screening.extraDepositScreenedSteps(EXTRA_TRANSFER_ID, awaited(screening),
+        ScreeningDecision.PROCEED, fee, SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_START_CLOCK));
 
       // then
       assertThat(record(actual.getLast().exchange()).getCurrentState())
@@ -898,13 +930,13 @@ class ExchangeExtraDepositTest {
         cryptoAmount("0.5", Asset.ETH), 12), REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS,
         Clock.fixed(end,
           ZoneOffset.UTC)));
-      var triggered = last(confirmed, confirmed.extraDepositDueSteps("transfer-still-open", RefundFeeQuote.NOT_READ,
+      var triggered = last(confirmed, confirmed.extraDepositDueSteps("transfer-still-open",
         SOME_ADDRESS_COOLDOWN, Clock.fixed(end, ZoneOffset.UTC)));
       var posted = last(triggered, triggered.extraDepositPostedSteps("transfer-still-open",
         triggered.requireExtraDeposit("transfer-still-open").awaitedReference().orElseThrow(),
         PostingOutcome.POSTED, SOME_ADDRESS_COOLDOWN, Clock.fixed(end, ZoneOffset.UTC)));
       var ordered = posted.orderExtraDeposit(depositId, closeOrder(), SOME_DEPOSIT_CLOCK).exchange();
-      var closed = run(ordered, ordered.extraDepositDueSteps("transfer-still-open", RefundFeeQuote.NOT_READ,
+      var closed = run(ordered, ordered.extraDepositDueSteps("transfer-still-open",
         SOME_ADDRESS_COOLDOWN, Clock.fixed(end, ZoneOffset.UTC)));
       assertThat(closed.stream().map(ExchangeChangeResult::event).filter(Objects::nonNull).toList())
         .contains(new DepositAddressReleaseRequested(SOME_EXCHANGE_ID));
@@ -932,7 +964,7 @@ class ExchangeExtraDepositTest {
       var dropped = last(screened, screened.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_COOLDOWN_START_CLOCK));
 
       // when
-      var actual = run(dropped, dropped.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
+      var actual = run(dropped, dropped.extraDepositDueSteps(EXTRA_TRANSFER_ID,
         SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_START_CLOCK));
 
       // then
@@ -970,8 +1002,14 @@ class ExchangeExtraDepositTest {
     private static final Clock WAKE = Clock.offset(SOME_COOLDOWN_START_CLOCK, Duration.ofDays(7));
     private static final String PREFIX = SOME_EXCHANGE_ID + ":X" + ExtraDeposit.referenceHashOf(EXTRA_TRANSFER_ID);
 
-    private static Exchange due(Exchange exchange, RefundFeeQuote fee, Clock clock) {
-      return last(exchange, exchange.extraDepositDueSteps(EXTRA_TRANSFER_ID, fee, SOME_ADDRESS_COOLDOWN, clock));
+    private static Exchange due(Exchange exchange, Clock clock) {
+      return last(exchange, exchange.extraDepositDueSteps(EXTRA_TRANSFER_ID, SOME_ADDRESS_COOLDOWN, clock));
+    }
+
+    private static Exchange refundSent(Exchange exchange, RefundFeeQuote fee, Clock clock) {
+      var asked = due(exchange, clock);
+      return last(asked, asked.extraDepositScreenedSteps(EXTRA_TRANSFER_ID, awaited(asked), ScreeningDecision.PROCEED,
+        fee, SOME_ADDRESS_COOLDOWN, clock));
     }
 
     private static String awaited(Exchange exchange) {
@@ -986,13 +1024,13 @@ class ExchangeExtraDepositTest {
       var cooling = finishedCoolingExchange().toBuilder().refundAddress(null).build();
       var opened = last(cooling, cooling.depositSteps(sameAssetSeen(12), REQUIRED_CONFIRMATIONS,
         EXTRA_DEPOSIT_MINIMUMS, SOME_COOLDOWN_START_CLOCK));
-      var triggered = due(opened, RefundFeeQuote.NOT_READ, SOME_COOLDOWN_START_CLOCK);
+      var triggered = due(opened, SOME_COOLDOWN_START_CLOCK);
       var posted = last(triggered, triggered.extraDepositPostedSteps(EXTRA_TRANSFER_ID, awaited(triggered),
         PostingOutcome.POSTED, SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_START_CLOCK));
-      var asked = due(posted, RefundFeeQuote.NOT_READ, SOME_COOLDOWN_START_CLOCK);
+      var asked = due(posted, SOME_COOLDOWN_START_CLOCK);
       var screened = last(asked, asked.extraDepositScreenedSteps(EXTRA_TRANSFER_ID, awaited(asked),
-        ScreeningDecision.PROCEED, SOME_COOLDOWN_START_CLOCK));
-      return due(screened, RefundFeeQuote.NOT_READ, SOME_COOLDOWN_START_CLOCK);
+        ScreeningDecision.PROCEED, RefundFeeQuote.NOT_READ, SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_START_CLOCK));
+      return due(screened, SOME_COOLDOWN_START_CLOCK);
     }
 
     private static List<ExchangeChangeResult> woken(Exchange exchange, RefundFeeQuote fee) {
@@ -1018,7 +1056,7 @@ class ExchangeExtraDepositTest {
 
     private static Exchange claimTriggered() {
       var addressed = moved().toBuilder().refundAddress(SOME_REFUND_ADDRESS).build();
-      return due(addressed, RefundFeeQuote.of(BTC_FEE), WAKE);
+      return refundSent(addressed, RefundFeeQuote.of(BTC_FEE), WAKE);
     }
 
     private static List<StateChangedEvent> events(List<ExchangeChangeResult> results) {
@@ -1045,7 +1083,7 @@ class ExchangeExtraDepositTest {
       // given
       var failed = woken(waiting(), RefundFeeQuote.REFUSED).getLast().exchange();
       var ordered = failed.orderExtraDeposit(record(failed).publicId(), closeOrder(), SOME_DEPOSIT_CLOCK).exchange();
-      var closed = due(ordered, RefundFeeQuote.NOT_READ, WAKE);
+      var closed = due(ordered, WAKE);
 
       // when
       var actual = closed.lateClaim();
@@ -1110,16 +1148,18 @@ class ExchangeExtraDepositTest {
     }
 
     @Test
-    void shouldRefundInsteadOfMovingWhenAnAddressIsOnFileAtTheWakeUp() {
+    void shouldScreenTheAddressInsteadOfMovingWhenAnAddressIsOnFileAtTheWakeUp() {
       // given
       var addressed = waiting().toBuilder().refundAddress(SOME_REFUND_ADDRESS).build();
 
       // when
-      var actual = woken(addressed, RefundFeeQuote.of(BTC_FEE));
+      var actual = woken(addressed, RefundFeeQuote.NOT_READ);
 
       // then
       assertThat(record(actual.getLast().exchange()).getCurrentState())
-        .isEqualTo(ExtraDeposit.Status.RETURN_TRIGGERED);
+        .isEqualTo(ExtraDeposit.Status.REFUND_SCREENING_TRIGGERED);
+      assertThat(events(actual)).containsExactly(new AddressScreeningRequested(SOME_EXCHANGE_ID, PREFIX + ":ADDRESS:1",
+        Asset.BTC, SOME_REFUND_ADDRESS));
     }
 
     @Test
@@ -1257,7 +1297,7 @@ class ExchangeExtraDepositTest {
       assertThat(actual.event()).isNull();
       assertThat(waiting.extraDepositsToldOfRefundAddress(actual.exchange()))
         .containsExactly(new ExtraDepositChanged(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID));
-      assertThat(record(due(actual.exchange(), RefundFeeQuote.of(BTC_FEE), WAKE)).getCurrentState())
+      assertThat(record(refundSent(actual.exchange(), RefundFeeQuote.of(BTC_FEE), WAKE)).getCurrentState())
         .isEqualTo(ExtraDeposit.Status.RETURN_TRIGGERED);
     }
 
@@ -1282,13 +1322,30 @@ class ExchangeExtraDepositTest {
     }
 
     @Test
-    void shouldAskForTheClaimFromTheHoldingWallet() {
+    void shouldScreenTheAddressBeforeTheClaimFromTheHoldingWallet() {
       // given
       var addressed = moved().toBuilder().refundAddress(SOME_REFUND_ADDRESS).build();
 
       // when
-      var actual = run(addressed, addressed.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.of(BTC_FEE),
+      var actual = run(addressed, addressed.extraDepositDueSteps(EXTRA_TRANSFER_ID,
         SOME_ADDRESS_COOLDOWN, WAKE));
+
+      // then
+      assertThat(record(actual.getLast().exchange()).getCurrentState())
+        .isEqualTo(ExtraDeposit.Status.REFUND_SCREENING_TRIGGERED);
+      assertThat(events(actual)).containsExactly(new AddressScreeningRequested(SOME_EXCHANGE_ID, PREFIX + ":ADDRESS:1",
+        Asset.BTC, SOME_REFUND_ADDRESS));
+    }
+
+    @Test
+    void shouldAskForTheClaimFromTheHoldingWalletOnceTheAddressIsScreened() {
+      // given
+      var addressed = moved().toBuilder().refundAddress(SOME_REFUND_ADDRESS).build();
+      var screening = due(addressed, WAKE);
+
+      // when
+      var actual = run(screening, screening.extraDepositScreenedSteps(EXTRA_TRANSFER_ID, PREFIX + ":ADDRESS:1",
+        ScreeningDecision.PROCEED, RefundFeeQuote.of(BTC_FEE), SOME_ADDRESS_COOLDOWN, WAKE));
 
       // then
       assertThat(events(actual)).containsExactly(new RefundRequested(SOME_EXCHANGE_ID, PREFIX + ":CLAIM:1",

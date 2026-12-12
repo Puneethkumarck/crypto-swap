@@ -1,5 +1,12 @@
 ## MODIFIED Requirements
 
+### Requirement: Every reference fits custody-service's limit
+Every reference the extra deposits use SHALL be `{exchangeId}:X{first 10 hex of the SHA-256 of the transfer ID}:{STEP}:{N}`. `{STEP}` is one of `DEPOSIT` (its Posting), `RETURN` (the return transfer), `RETURNED` (the return's Posting), `DROPPED` (the reversing Posting after a drop) `FEE` (the fee Posting of a failed return), `HOLD` (the move to the holding wallet), `HELD` (the move's Posting), `CLAIM` (the refund from the holding wallet), `CLAIMED` (its Posting), `SCREENING` (the deposit screening) and `ADDRESS` (the screening of the Refund Address before a refund). `{N}` counts the attempt. Each reference SHALL be at most 64 characters.
+
+#### Scenario: Longest reference
+- **WHEN** the reference for attempt 999 of each step is built
+- **THEN** each is at most 64 characters
+
 ### Requirement: Results reach the extra deposit's Workflow
 The transfer-result, Posting-result and screening-result consumers, address screening decisions included, SHALL route a result whose reference has the `:X` segment after the Exchange ID to that extra deposit's Workflow, not the Exchange's. A drop of a transfer that has a record SHALL be routed to its record. A Posting result for a record an operator closed SHALL be applied to the record by the Posting-result handler, in one transaction: for the reversal (`…:DROPPED:n`), recorded moves it to `DROP_POSTING_COMPLETED` and refused moves it to `DROP_POSTING_FAILED`; for the deposit Posting of a reopened record (`…:DEPOSIT:n`), recorded moves it to `DEPOSIT_POSTING_COMPLETED` and refused moves it to `DEPOSIT_POSTING_FAILED`. A refusal is logged at ERROR, and a result for a reference the record does not await is logged at ERROR and changes nothing. Any other result for a Workflow that has closed SHALL be logged at ERROR.
 
@@ -8,7 +15,7 @@ The transfer-result, Posting-result and screening-result consumers, address scre
 - **THEN** the extra deposit's Workflow applies it and the Exchange's Workflow receives nothing
 
 #### Scenario: Address screening decision
-- **WHEN** compliance-service publishes an address screening decision keyed by the Exchange ID for `{exchangeId}:X{hash}:REFUND_SCREENING:1`
+- **WHEN** compliance-service publishes an address screening decision keyed by the Exchange ID for `{exchangeId}:X{hash}:ADDRESS:1`
 - **THEN** the extra deposit's Workflow receives it and the Exchange's Workflow receives nothing
 
 #### Scenario: Result for a closed Workflow
@@ -86,7 +93,7 @@ An operator's return and close (#39) SHALL be accepted for a `COOLDOWN` record i
 - **THEN** the answer is 200 and the record's refund screening is requested again under the next number
 
 ### Requirement: A drop of a screened cooldown deposit reverses its Posting
-A drop reported for a `COOLDOWN` record in `SCREENING_TRIGGERED`, `SCREENING_COMPLETED`, `SCREENING_HELD`, `KEPT`, `REFUND_DECIDED`, `REFUND_ADDRESS_MISSING`, `REFUND_UNAVAILABLE` or `HOLDING_MOVE_FAILED`, or in one of the `REFUND_SCREENING_*` states before any move was requested (its coins never left the Deposit Address), SHALL request #39's drop Posting, as for a posted record. A drop reported once a move was requested and has not failed SHALL be recorded on the record (`droppedAt`), shown to an operator, with no Posting.
+A drop reported for a `COOLDOWN` record in `SCREENING_TRIGGERED`, `SCREENING_COMPLETED`, `SCREENING_HELD`, `KEPT`, `REFUND_DECIDED`, `REFUND_ADDRESS_MISSING`, `REFUND_UNAVAILABLE` or `HOLDING_MOVE_FAILED`, or in one of the `REFUND_SCREENING_*` states of a record never moved to the holding wallet (its coins never left the Deposit Address), SHALL request #39's drop Posting, as for a posted record. A drop reported once a move was requested and has not failed SHALL be recorded on the record (`droppedAt`), shown to an operator, with no Posting.
 
 #### Scenario: Drop while held by screening
 - **WHEN** custody-service drops the transfer of a record in `SCREENING_HELD`

@@ -1,11 +1,11 @@
 ## ADDED Requirements
 
 ### Requirement: A fresh screening is requested before a cooldown deposit's refund is sent
-Before a cooldown deposit's refund to the Refund Address on file is requested, the extra deposit's Activity SHALL move the record to `REFUND_SCREENING_TRIGGERED` and publish an address screening request in one transaction through the outbox, keyed by the Exchange ID. The request SHALL carry the deposit's Asset, the address on file and `{exchangeId}:X{hash}:REFUND_SCREENING:{n}`, `n` counting the record's refund screenings from 1. The record SHALL keep a copy of the screening.
+Before a cooldown deposit's refund to the Refund Address on file is requested, the extra deposit's Activity SHALL move the record to `REFUND_SCREENING_TRIGGERED` and publish an address screening request in one transaction through the outbox, keyed by the Exchange ID. The request SHALL carry the deposit's Asset, the address on file and `{exchangeId}:X{hash}:ADDRESS:{n}`, `n` counting the record's refund screenings from 1. The record SHALL keep a copy of the screening.
 
 #### Scenario: Refund after screening proceeds
 - **WHEN** a screened cooldown deposit's Exchange has a Refund Address on file
-- **THEN** the record is in `REFUND_SCREENING_TRIGGERED`, compliance-service is sent a screening of that address under `{exchangeId}:X{hash}:REFUND_SCREENING:1`, and no transfer request is published
+- **THEN** the record is in `REFUND_SCREENING_TRIGGERED`, compliance-service is sent a screening of that address under `{exchangeId}:X{hash}:ADDRESS:1`, and no transfer request is published
 
 #### Scenario: Refund decided in a held review
 - **WHEN** an operator's `REFUND` moves a held record to `REFUND_DECIDED` and a Refund Address is on file
@@ -35,7 +35,7 @@ Before a cooldown deposit's refund to the Refund Address on file is requested, t
 One Activity SHALL apply a proceed for the record's current refund screening reference while the screened address is on file. It SHALL read the fee estimate for BTC and ETH and, in one transaction, move the record through `REFUND_SCREENING_COMPLETED` to the refund it was due: from the Deposit Address (`RETURN`), or from the holding wallet (`CLAIM`) once moved. A refund the fee leaves nothing of SHALL stop as it did before.
 
 #### Scenario: Screened and refunded from the Deposit Address
-- **WHEN** compliance-service answers proceed for `…:REFUND_SCREENING:1` on a record never moved, and the fee estimate is below its amount
+- **WHEN** compliance-service answers proceed for `…:ADDRESS:1` on a record never moved, and the fee estimate is below its amount
 - **THEN** the record goes through `REFUND_SCREENING_COMPLETED` to `RETURN_TRIGGERED`, and custody-service is sent the return of the amount less the fee to the screened address
 
 #### Scenario: Screened and refunded from the holding wallet
@@ -84,20 +84,20 @@ Past `EXCHANGE_SCREENING_TIMEOUT` with no decision, the record SHALL stay in `RE
 An operator's retry in `REFUND_SCREENING_FAILED`, or in a delayed `REFUND_SCREENING_TRIGGERED`, SHALL screen the address on file again under the next number. A Refund Address an operator sets while a record is in either state SHALL be screened under the next number. A decision SHALL apply only to the reference and address it screened; any other SHALL change nothing and send nothing.
 
 #### Scenario: Retry after a refusal
-- **WHEN** screening refused `…:REFUND_SCREENING:1` and an operator orders a retry
-- **THEN** the record is in `REFUND_SCREENING_TRIGGERED` and compliance-service is sent a screening under `…:REFUND_SCREENING:2`
+- **WHEN** screening refused `…:ADDRESS:1` and an operator orders a retry
+- **THEN** the record is in `REFUND_SCREENING_TRIGGERED` and compliance-service is sent a screening under `…:ADDRESS:2`
 
 #### Scenario: Retry after a timeout
-- **WHEN** `…:REFUND_SCREENING:1` timed out and an operator orders a retry
-- **THEN** compliance-service is sent a screening under `…:REFUND_SCREENING:2`
+- **WHEN** `…:ADDRESS:1` timed out and an operator orders a retry
+- **THEN** compliance-service is sent a screening under `…:ADDRESS:2`
 
 #### Scenario: Another address given
 - **WHEN** screening refused the address on file and an operator sets another Refund Address
 - **THEN** the record's Workflow is told, the new address is screened under the next number, and a proceed for it sends the refund to the new address
 
 #### Scenario: Late proceed for an earlier reference
-- **WHEN** a proceed for `…:REFUND_SCREENING:1` arrives after `…:REFUND_SCREENING:2` was requested
-- **THEN** nothing is sent and the Workflow keeps waiting for the decision on `…:REFUND_SCREENING:2`
+- **WHEN** a proceed for `…:ADDRESS:1` arrives after `…:ADDRESS:2` was requested
+- **THEN** nothing is sent and the Workflow keeps waiting for the decision on `…:ADDRESS:2`
 
 #### Scenario: Proceed for an address no longer on file
 - **WHEN** a proceed arrives for the current reference after an operator replaced the address it screened

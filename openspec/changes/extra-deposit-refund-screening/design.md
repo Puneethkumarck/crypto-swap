@@ -32,7 +32,7 @@ The retry of a failed claim (`HOLDING_REFUND_FAILED` → `HOLDING_POSTING_COMPLE
 
 ### A new step with wait kind `SCREENING`, not a Workflow change
 
-`ExtraDeposit.Step` gains `REFUND_SCREENING(REFUND_SCREENING_TRIGGERED, SCREENING)`, with reference `{exchangeId}:X{hash}:REFUND_SCREENING:{n}`, where `n` is the number of entries into `REFUND_SCREENING_TRIGGERED`. Through `awaitedStep()` → `extraDepositStep`, the `next` Activity answers a `ResultWait` with the screening timeout. The Workflow waits on `screeningResult` signals as it does for the deposit screening, and `sameStep` keeps the two steps apart (`…:SCREENING:` against `…:REFUND_SCREENING:`). A decision reaches `applyScreening`, a timeout reaches `timedOut`, and an operator's order or another address reaches the Workflow as `changed`. None of these adds a Workflow command, so old histories replay unchanged and running Workflows pick up the step at their next `next`.
+`ExtraDeposit.Step` gains `ADDRESS(REFUND_SCREENING_TRIGGERED, SCREENING)`, with reference `{exchangeId}:X{hash}:ADDRESS:{n}`, where `n` is the number of entries into `REFUND_SCREENING_TRIGGERED`. Through `awaitedStep()` → `extraDepositStep`, the `next` Activity answers a `ResultWait` with the screening timeout. The Workflow waits on `screeningResult` signals as it does for the deposit screening, and `sameStep` keeps the two steps apart (`…:SCREENING:` against `…:ADDRESS:`). A decision reaches `applyScreening`, a timeout reaches `timedOut`, and an operator's order or another address reaches the Workflow as `changed`. None of these adds a Workflow command, so old histories replay unchanged and running Workflows pick up the step at their next `next`.
 
 *Alternative:* a separate signal and wait loop like the Exchange Workflow's `screenAndRequestRefund`. It needs a version branch and adds nothing that the step loop does not already do.
 
@@ -53,7 +53,7 @@ The retry of a failed claim (`HOLDING_REFUND_FAILED` → `HOLDING_POSTING_COMPLE
 
 ### Where the screening starts
 
-A private `screenedRefund(refundAddress, clock)` replaces the calls to `refunded` and `claimed` in the four paths when an address is on file. It records `RefundScreening.requested(n, referenceOf(REFUND_SCREENING, n), address)` and enters `REFUND_SCREENING_TRIGGERED`. With no address, `refunded(null, …)` still enters `REFUND_ADDRESS_MISSING`.
+A private `refundScreened(refundAddress, clock)` replaces the calls to `refunded` and `claimed` in the four paths when an address is on file. It records `RefundScreening.requested(n, referenceOf(ADDRESS, n), address)` and enters `REFUND_SCREENING_TRIGGERED`. With no address, `refunded(null, …)` still enters `REFUND_ADDRESS_MISSING`.
 
 `dueSteps` also re-screens:
 
@@ -61,7 +61,7 @@ A private `screenedRefund(refundAddress, clock)` replaces the calls to `refunded
 
 `retried` re-screens under the next number in `REFUND_SCREENING_FAILED`, and in a delayed `REFUND_SCREENING_TRIGGERED`, because compliance-service answers a repeated reference with nothing (ADR-0024). `offersRetry` adds `REFUND_SCREENING_FAILED`; the delayed `TRIGGERED` is already offered by `(delayed && awaitedStep().isPresent())`.
 
-The drop branch of `dueSteps` adds `REFUND_SCREENING_TRIGGERED` and `_FAILED` when `!moveRequested()`.
+The drop branch of `dueSteps` adds `REFUND_SCREENING_TRIGGERED` and `_FAILED` when `!movedToHolding()`.
 
 ### Applying a decision: the stepper reads the fee, the handler sends in one transaction
 
@@ -72,7 +72,7 @@ The drop branch of `dueSteps` adds `REFUND_SCREENING_TRIGGERED` and `_FAILED` wh
 - In `SCREENING_TRIGGERED` it does what it does today.
 - In `REFUND_SCREENING_TRIGGERED` it acts only when `refundScreening.screens(reference, refundAddress)`:
   - A proceed applies `REFUND_SCREENING_COMPLETED` (screening `decided`, `delayed` false), then one of:
-    - the drop Posting, when the record was reported dropped and no move was requested;
+    - the drop Posting, when the record was reported dropped and was never moved to the holding wallet;
     - `claimed(address, fee)`, when `movedToHolding()`;
     - otherwise `refunded(address, fee)`.
   - Hold or refuse applies `REFUND_SCREENING_FAILED`.

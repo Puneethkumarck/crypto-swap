@@ -8,6 +8,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundFeeQuote;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import java.time.Instant;
@@ -29,7 +30,7 @@ public class ExtraDepositStepper {
     var exchange = find(exchangeId);
     for (var steps = 1;; steps++) {
       var status = exchange.requireExtraDeposit(transferId).getCurrentState();
-      var step = nextOf(exchange, exchangeId, transferId);
+      var step = commandHandler.nextExtraDepositStep(exchangeId, transferId);
       if (!ExtraDepositStep.WAITING_FOR_A_CHANGE.equals(step) || steps == MOST_STEPS) {
         return step;
       }
@@ -44,13 +45,14 @@ public class ExtraDepositStepper {
     return exchanges.findByPublicId(exchangeId).orElseThrow(() -> ExchangeNotFoundException.of(exchangeId));
   }
 
-  private ExtraDepositStep nextOf(Exchange exchange, UUID exchangeId, String transferId) {
+  public void applyScreening(UUID exchangeId, String transferId, String reference, ScreeningDecision decision) {
+    var exchange = find(exchangeId);
     var record = exchange.requireExtraDeposit(transferId);
     var fee = RefundFeeQuote.NOT_READ;
-    if (record.needsRefundFee() && exchange.refundAddress() != null) {
+    if (record.needsRefundFeeOn(reference, decision, exchange.refundAddress())) {
       fee = quoteOf(exchangeId, transferId, record.amount().asset());
     }
-    return commandHandler.nextExtraDepositStep(exchangeId, transferId, fee);
+    commandHandler.applyExtraDepositScreening(exchangeId, transferId, reference, decision, fee);
   }
 
   public void wakeUp(UUID exchangeId, String transferId, Instant wakeAt) {
@@ -60,9 +62,8 @@ public class ExtraDepositStepper {
       commandHandler.releaseAddressAfterCooldown(exchangeId, transferId, wakeAt);
       return;
     }
-    var addressOnFile = exchange.refundAddress() != null;
     var fee = RefundFeeQuote.NOT_READ;
-    if (addressOnFile ? record.needsRefundFee() : record.needsMoveFee()) {
+    if (exchange.refundAddress() == null && record.needsMoveFee()) {
       fee = quoteOf(exchangeId, transferId, record.amount().asset());
     }
     commandHandler.moveExtraDepositToHolding(exchangeId, transferId, fee);

@@ -6,8 +6,8 @@
 
 ## What Changes
 
-- An extra deposit gets the step `REFUND_SCREENING` with its triplet `REFUND_SCREENING_TRIGGERED`, `_COMPLETED` and `_FAILED`, and a copy of its latest screening (number, reference, address, state, decision).
-- Wherever a cooldown deposit's refund to the Refund Address was ordered, the record now enters `REFUND_SCREENING_TRIGGERED` and publishes an address screening request under `{exchangeId}:X{hash}:REFUND_SCREENING:{n}`. The request goes through the outbox on the topic #201 uses. This covers:
+- An extra deposit gets the step `ADDRESS` (its reference `…:ADDRESS:{n}`, short enough for the 64-character limit) with its triplet `REFUND_SCREENING_TRIGGERED`, `_COMPLETED` and `_FAILED`, and a copy of its latest screening (number, reference, address, state, decision).
+- Wherever a cooldown deposit's refund to the Refund Address was ordered, the record now enters `REFUND_SCREENING_TRIGGERED` and publishes an address screening request under `{exchangeId}:X{hash}:ADDRESS:{n}`. The request goes through the outbox on the topic #201 uses. This covers:
   - the refund after screening proceeds (#168);
   - the refund after an operator's `REFUND` review decision (#169);
   - the refund once a Refund Address reaches a waiting record (#168, #170);
