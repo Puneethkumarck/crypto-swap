@@ -16,10 +16,10 @@
 
 ## 4. Integration and business tests
 
-- [ ] 4.1 `RecoveryOrderControllerIntegrationTest`: `RETURN` on a part-converted Exchange answers 200 and is audited
-- [ ] 4.2 `RecoveryBusinessTest`: a part-filled forward order, a rejected next order, the return with its shortfall written off through the Ops Console, then Refunded; `ExtraDepositBusinessTest` untouched
-- [ ] 4.3 Business test: the shortfall write-off's Posting refused, retried and posted, and the return goes on
+- [x] 4.1 `RecoveryOrderControllerIntegrationTest`: `RETURN` on a part-converted Exchange answers 200 and is audited
+- [x] 4.2 `RecoveryBusinessTest`: a part-filled forward order, a rejected next order, the return with its shortfall written off through the Ops Console, then Refunded; `ExtraDepositBusinessTest` untouched
+- [x] 4.3 Business test: the shortfall write-off's Posting refused, retried and posted, and the return goes on
 
 ## 5. Docs
 
-- [ ] 5.1 `docs/agents/harness.md` exchange-service row
+- [x] 5.1 `docs/agents/harness.md` exchange-service row

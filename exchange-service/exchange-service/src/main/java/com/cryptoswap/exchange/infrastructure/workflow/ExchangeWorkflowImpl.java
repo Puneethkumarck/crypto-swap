@@ -403,9 +403,6 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     payoutPosting.applyPayoutPosting(exchangeId, outcome);
   }
 
-  /**
-   * Converts the deposit, and answers {@code null} once it is converted, or the kind of return that ended it.
-   */
   private @Nullable RecoveryKind convert(UUID exchangeId) {
     var number = 1;
     var wait = venueOrders.requestVenueOrder(exchangeId, number);

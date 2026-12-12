@@ -34,10 +34,6 @@ import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderResult;
 import lombok.NoArgsConstructor;
 
-/**
- * Exchanges whose conversion stopped part way: Venue Order 1 sold 0.3 BTC of the 0.5 BTC swept for 4.8 ETH (fee
- * 0.0048 ETH), left 0.19 BTC tradable and posted a 0.01 BTC leftover to Margin.
- */
 @NoArgsConstructor(access = PRIVATE)
 public final class PartConvertedReturnFixtures {
 

@@ -336,6 +336,45 @@ class RecoveryBusinessTest extends BusinessTest {
   }
 
   @Test
+  void shouldSellBackAPartConvertedDepositWriteOffItsShortfallAndReturnTheSweptAmount() throws Exception {
+    // given
+    var created = partConverted();
+
+    // when
+    var actual = order(created, "business-part-converted-return", RecoveryAction.RETURN);
+
+    // then
+    assertThat(actual.statusCode()).as(actual.body()).isEqualTo(200);
+    assertThat(ordersOf(created, 3)).last().isEqualTo(sellBackCommand(created.exchangeId(), 3, "4.7952"));
+    awaitRefund(created, ExchangeStatus.FAILED, new RefundResponse(RefundState.REFUNDING, btc("0.5"), null));
+    helper.publishOrderResult(sellBackResult(created.exchangeId(), 3, "4.7952")
+      .proceeds(amountOf("0.29", com.cryptoswap.venue.api.model.Asset.BTC))
+      .venueFee(amountOf("0.00029", com.cryptoswap.venue.api.model.Asset.BTC))
+      .build());
+    helper.publishPosted(postingWith(created, venueOrderPostingReference(created.exchangeId(), 3)));
+    var pending = await().atMost(PATIENCE)
+      .until(() -> writeOffs.writeOffOf(created.exchangeId() + ":VENUE_RETURN_SHORTFALL"), Optional::isPresent)
+      .orElseThrow();
+    assertThat(pending).extracting(WriteOffResponse::status, WriteOffResponse::amount)
+      .containsExactly(WriteOffStatus.PENDING, btc("0.02"));
+    writeOffs.approve(pending.id(), "Covered by the venue's shortfall");
+    helper.publishRefused(postingWith(created, pending.id() + ":WRITE_OFF_POSTING_TRIGGERED"));
+    await().atMost(PATIENCE).until(() -> writeOffs.writeOffOf(pending.origin()).orElseThrow().status(),
+      WriteOffStatus.POSTING_FAILED::equals);
+    writeOffs.retryPosting(pending.id(), "Ledger fixed");
+    helper.publishPosted(postingWith(created, pending.id() + ":WRITE_OFF_POSTING_TRIGGERED:2"));
+    addressScreeningTopic.await(keyedBy(created), 1, PATIENCE);
+    helper.publishRefundAddressCleared(created);
+    assertThat(withdrawalsOf(created, 1)).last().isEqualTo(new WithdrawCommand(created.exchangeId(),
+      returnReference(created), com.cryptoswap.venue.api.model.Asset.BTC, new BigDecimal("0.5"), SOME_REFUND_ADDRESS));
+    helper.publishWithdrawalResult(withdrawn(created, returnReference(created), venueBtc("0.5"), SOME_REFUND_ADDRESS,
+      SOME_PAYOUT_HASH, venueBtc("0.00002")));
+    helper.publishPosted(postingWith(created, created.exchangeId() + ":VENUE_RETURN_POSTING_TRIGGERED"));
+    awaitRefund(created, ExchangeStatus.REFUNDED, new RefundResponse(RefundState.REFUNDED, btc("0.49998"),
+      SOME_PAYOUT_HASH));
+  }
+
+  @Test
   void shouldHoldAGuestsAddressForAReturnUntilAnOperatorReleasesIt() throws Exception {
     // given
     var created = orderFailed(helper.createdWithRunningWorkflow(WITHOUT_REFUND_ADDRESS));
@@ -425,6 +464,16 @@ class RecoveryBusinessTest extends BusinessTest {
     helper.publishOrderResult(failedOrderResult(created.exchangeId(), 1).build());
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(exchangeServiceClient.exchange(created.exchangeId())
       .delayed()).isTrue());
+    return created;
+  }
+
+  private ExchangeResponse partConverted() {
+    var created = firstOrderRequested(helper.createdWithRunningWorkflow());
+    helper.publishOrderResult(partFilledOrderResult(created.exchangeId()).build());
+    helper.publishPosted(postingWith(created, venueOrderPostingReference(created.exchangeId(), 1)));
+    ordersOf(created, 2);
+    helper.publishOrderResult(failedOrderResult(created.exchangeId(), 2).build());
+    awaitDelayed(created);
     return created;
   }
 
