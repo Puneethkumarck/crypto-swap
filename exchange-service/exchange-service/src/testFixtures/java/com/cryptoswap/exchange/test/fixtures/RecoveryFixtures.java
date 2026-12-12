@@ -208,7 +208,7 @@ public final class RecoveryFixtures {
       .exchange();
   }
 
-  private static Exchange uniqueSweepPostingExchange() {
+  public static Exchange uniqueSweepPostingExchange() {
     var updater = new ExchangeStateUpdater();
     var swept = swept(uniqueSweepingExchange(), COMPLETED_SWEEP).getLast().exchange();
     var crediting = swept.requestVenueCredit(SOME_SWEEP_CLOCK).exchange();

@@ -6,13 +6,13 @@
 
 ## 2. Write-off
 
-- [ ] 2.1 `WriteOffTest`: a shortfall write-off refused, retried and then posted raises `ShortfallWriteOffSettled` posted under the same origin
+- [x] 2.1 `WriteOffTest`: a shortfall write-off refused, retried and then posted raises `ShortfallWriteOffSettled` posted under the same origin
 
 ## 3. Handler and Workflow
 
-- [ ] 3.1 `ExchangeCommandHandlerTest`: `carryOutRecovery` answers `SELL_BACK` for a `RETURN` on a part-converted Exchange in `VENUE_ORDER_FAILED` (also once carried out), `RETURN` otherwise
-- [ ] 3.2 `ExchangeWorkflowImplTest`: a `RETURN` after a part fill and a rejected order, and at the cap, runs the sell-back, write-off and withdrawal; the every-order-failed return unchanged; `convert()` handles the kind at the cap wait and at the end of a step
-- [ ] 3.3 Record the two new histories and run `ExchangeWorkflowReplayTest`; force the new branch once to confirm the old return histories fail, then revert
+- [x] 3.1 `ExchangeCommandHandlerTest`: `carryOutRecovery` answers `SELL_BACK` for a `RETURN` on a part-converted Exchange in `VENUE_ORDER_FAILED` (also once carried out), `RETURN` otherwise
+- [x] 3.2 `ExchangeWorkflowImplTest`: a `RETURN` after a part fill and a rejected order, and at the cap, runs the sell-back, write-off and withdrawal; the every-order-failed return unchanged; `convert()` handles the kind at the cap wait and at the end of a step
+- [x] 3.3 Record the two new histories and run `ExchangeWorkflowReplayTest`; force the new branch once to confirm the old return histories fail, then revert
 
 ## 4. Integration and business tests
 

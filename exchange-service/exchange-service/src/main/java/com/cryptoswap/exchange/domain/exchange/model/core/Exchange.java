@@ -2395,7 +2395,7 @@ public record Exchange(
     return refundReason != null && (hasBeen(Stage.PAYOUT_FAILED) || partConverted());
   }
 
-  private boolean partConverted() {
+  public boolean partConverted() {
     return venueOrders.stream().noneMatch(order -> !isSellBack(order) && order.state() == VenueOrderState.REQUESTED)
       && completedVenueOrders().stream().anyMatch(order -> Objects.requireNonNull(order.sold()).isPositive());
   }

@@ -1,5 +1,5 @@
 package com.cryptoswap.exchange.domain.exchange.model.core;
 
 public enum RecoveryKind {
-  RETRIED, RETURN, REFUND, RESTART, NONE
+  RETRIED, RETURN, SELL_BACK, REFUND, RESTART, NONE
 }

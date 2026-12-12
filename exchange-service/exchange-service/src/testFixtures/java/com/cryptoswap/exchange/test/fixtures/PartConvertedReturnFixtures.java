@@ -5,6 +5,7 @@ import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sell
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sellBackSettled;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.ordered;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.uniqueSweepPostingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.screenedExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.COMPLETED_SWEEP;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_CLOCK;
@@ -87,5 +88,13 @@ public final class PartConvertedReturnFixtures {
     var settled = sellBackSettled(selling, SHORT_PART_SELL_BACK).getLast().exchange();
     return sellBackPosted(settled.requestSellBackPosting(SOME_SWEEP_CLOCK).exchange(), PostingOutcome.POSTED)
       .getLast().exchange();
+  }
+
+  public static Exchange uniquePartConvertedExchange() {
+    var posting = uniqueSweepPostingExchange();
+    var sweepPosted = new ExchangeStateUpdater().apply(posting, posting.sweepPostingSteps(PostingOutcome.POSTED,
+      SOME_SWEEP_CLOCK)).getLast().exchange();
+    var firstPosted = posted(posting(settled(ordering(sweepPosted, 1), 1, PART_FILLED_ORDER), 1), 1);
+    return settled(ordering(firstPosted, 2), 2, FAILED_ORDER);
   }
 }

@@ -59,6 +59,8 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   static final int SCREENS_VENUE_RETURNS = 1;
   static final String CONVERTED_RETURNS = "converted-returns";
   static final int RETURNS_CONVERTED_DEPOSITS = 1;
+  static final String PART_CONVERTED_RETURNS = "part-converted-returns";
+  static final int RETURNS_PART_CONVERTED_DEPOSITS = 1;
   private static final ActivityOptions ACTIVITY = ActivityOptions.newBuilder()
     .setStartToCloseTimeout(Duration.ofSeconds(30))
     .setRetryOptions(RetryOptions.newBuilder()
@@ -209,8 +211,14 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     }
     awaitVenueCredit(exchangeId);
     postSweep(exchangeId);
-    if (!convert(exchangeId)) {
+    var conversion = convert(exchangeId);
+    if (conversion == RecoveryKind.RETURN) {
       returnFromTheVenue(exchangeId);
+      return;
+    }
+    if (conversion == RecoveryKind.SELL_BACK) {
+      Workflow.getVersion(PART_CONVERTED_RETURNS, Workflow.DEFAULT_VERSION, RETURNS_PART_CONVERTED_DEPOSITS);
+      returnConvertedDeposit(exchangeId);
       return;
     }
     if (payOut(exchangeId)) {
@@ -395,14 +403,17 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     payoutPosting.applyPayoutPosting(exchangeId, outcome);
   }
 
-  private boolean convert(UUID exchangeId) {
+  /**
+   * Converts the deposit, and answers {@code null} once it is converted, or the kind of return that ended it.
+   */
+  private @Nullable RecoveryKind convert(UUID exchangeId) {
     var number = 1;
     var wait = venueOrders.requestVenueOrder(exchangeId, number);
     while (true) {
       if (wait == null) {
         var atTheCap = awaitRecovery(exchangeId, Exchange.Stage.VENUE_ORDER_FAILED);
-        if (atTheCap.kind() == RecoveryKind.RETURN) {
-          return false;
+        if (endsTheConversion(atTheCap.kind())) {
+          return atTheCap.kind();
         }
         wait = Objects.requireNonNull(atTheCap.resultWait());
         number = atTheCap.number();
@@ -413,8 +424,8 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
           var step = venueOrders.applyVenueOrder(exchangeId, order, result);
           return step == ConversionStep.STOP ? null : step;
         });
-      if (end.returned()) {
-        return false;
+      if (endsTheConversion(end.end())) {
+        return end.end();
       }
       number = end.number();
       var step = Objects.requireNonNull(end.value());
@@ -422,11 +433,15 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
         postVenueOrder(exchangeId, number);
       }
       if (!step.reprices()) {
-        return true;
+        return null;
       }
       number++;
       wait = venueOrders.requestVenueOrder(exchangeId, number);
     }
+  }
+
+  private static boolean endsTheConversion(@Nullable RecoveryKind kind) {
+    return kind == RecoveryKind.RETURN || kind == RecoveryKind.SELL_BACK;
   }
 
   private void postVenueOrder(UUID exchangeId, int number) {

@@ -123,6 +123,7 @@ import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPoste
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostingExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingRefundingExchange;
+import static com.cryptoswap.exchange.test.fixtures.PartConvertedReturnFixtures.partConvertedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAYOUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.FAILED_PAYOUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_POSTING_REFERENCE;
@@ -4571,6 +4572,47 @@ class ExchangeCommandHandlerTest {
       assertThat(actual).isEqualTo(Recovery.returning());
       then(exchanges).shouldHaveNoMoreInteractions();
       then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldAnswerASellBackForTheReturnOfAPartConvertedDeposit() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(ordered(partConvertedExchange(),
+        SOME_RETURN_ORDER)));
+
+      // when
+      var actual = handlerAt(SOME_SWEEP_CLOCK).carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.VENUE_ORDER_FAILED);
+
+      // then
+      assertThat(actual).isEqualTo(Recovery.sellingBack());
+    }
+
+    @Test
+    void shouldWriteNothingForTheReturnOfAPartConvertedDeposit() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(ordered(partConvertedExchange(),
+        SOME_RETURN_ORDER)));
+
+      // when
+      handlerAt(SOME_SWEEP_CLOCK).carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.VENUE_ORDER_FAILED);
+
+      // then
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldAnswerASellBackForAPartConvertedReturnAlreadyCarriedOut() {
+      // given
+      var ordered = ordered(partConvertedExchange(), SOME_RETURN_ORDER);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(sellBackEntered(ordered).getLast()
+        .exchange()));
+
+      // when
+      var actual = handlerAt(SOME_SWEEP_CLOCK).carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.VENUE_ORDER_FAILED);
+
+      // then
+      assertThat(actual).isEqualTo(Recovery.sellingBack());
     }
 
     @Test
