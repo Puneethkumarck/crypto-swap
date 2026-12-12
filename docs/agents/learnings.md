@@ -496,3 +496,11 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### `ExtraDepositBusinessTest`'s restarted-cooldown test is timing-flaky
 
 #181, 2026-12-12. `shouldScreenRefundLessTheFeeAndReleaseAfterTheRestartedCooldownADepositToAnExpiredExchange` waits out a 15-second cooldown and fails now and then with a release on `custody.deposit-address-releases.v1` before the old end, when the class runs slowly. It failed in two of five runs of the class on #180 and #181, both on branches that did not touch the cooldown, and passed on the rerun. Treat a failure there as flaky the first time: rerun the class alone, then the gate once.
+
+### MySQL's default collation ignores case, so a key that Java compares exactly must compare the same way
+
+#186, 2026-12-12. A column with no `COLLATE` uses `utf8mb4_0900_ai_ci`, so a unique key on an Idempotency-Key or an origin treats `abc` and `ABC` as one value, while `String.equals` in the domain treats them as two. An order under `ABC` after `abc` passes the replay check and then hits the unique key on insert, and the answer is a 500. Either match keys in Java with `equalsIgnoreCase`, as `exchange_operator_action`'s key is matched, or give the column `ascii_bin`/`utf8mb4_bin` (V15, and `origin` in V27, which may embed a case-sensitive Deposit Address).
+
+### A new Ledger account changes every test that counts accounts times Assets
+
+#186, 2026-12-12. ledger-service's balance report lists every `Account` in every `Asset`, so tests pin the product: `PostingQueryHandlerTest` and `BalanceBusinessTest` use `hasSize(4 × accounts)`. Before running `make fast`, grep for `hasSize(` next to `findBalances` or `Account.values()` in ledger-service and update each one.
