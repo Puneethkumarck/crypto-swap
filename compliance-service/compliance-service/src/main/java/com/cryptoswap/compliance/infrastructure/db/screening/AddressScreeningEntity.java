@@ -38,6 +38,9 @@ public class AddressScreeningEntity {
   @Column(name = "exchange_id", nullable = false, length = 36)
   private @Nullable UUID exchangeId;
 
+  @Column(length = 128)
+  private @Nullable String reference;
+
   @Enumerated(EnumType.STRING)
   @Column(nullable = false)
   private @Nullable Asset asset;

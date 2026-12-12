@@ -4,6 +4,7 @@ import com.cryptoswap.compliance.api.model.ApiError;
 import com.cryptoswap.compliance.api.model.IdempotencyKey;
 import com.cryptoswap.compliance.application.controller.record.argumentresolver.InvalidIdempotencyKeyException;
 import com.cryptoswap.compliance.domain.exceptions.IdempotencyException;
+import com.cryptoswap.compliance.domain.exceptions.ReusedScreeningReferenceException;
 import com.cryptoswap.compliance.domain.exceptions.ScreeningProviderClientException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -74,6 +75,14 @@ class GlobalExceptionHandler {
   @ExceptionHandler(IdempotencyException.class)
   ResponseEntity<ApiError> handleReusedIdempotencyKey(IdempotencyException exception) {
     log.info("Idempotency key reused: {}", exception.getMessage(), exception);
+    var status = HttpStatus.UNPROCESSABLE_CONTENT;
+    return answer(status, apiErrors.of(ErrorCodes.IDEMPOTENCY_KEY_REUSED, status,
+      String.valueOf(exception.getMessage())));
+  }
+
+  @ExceptionHandler(ReusedScreeningReferenceException.class)
+  ResponseEntity<ApiError> handleReusedScreeningReference(ReusedScreeningReferenceException exception) {
+    log.info("Screening reference reused: {}", exception.getMessage());
     var status = HttpStatus.UNPROCESSABLE_CONTENT;
     return answer(status, apiErrors.of(ErrorCodes.IDEMPOTENCY_KEY_REUSED, status,
       String.valueOf(exception.getMessage())));

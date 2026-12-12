@@ -54,8 +54,9 @@ class ComplianceServiceClientTest {
   private static final WireMockServer SERVER = new WireMockServer(wireMockConfig().dynamicPort());
   private static final String PATH = "/internal/v1/screenings/recipient-address";
   private static final String REQUEST_BODY = """
-    {"exchangeId": "%s", "asset": "USDT", "address": "%s"}
-    """.formatted(SOME_EXCHANGE_ID, SOME_RECIPIENT_ADDRESS_SCREENING_REQUEST.address());
+    {"exchangeId": "%s", "asset": "USDT", "address": "%s", "reference": "%s"}
+    """.formatted(SOME_EXCHANGE_ID, SOME_RECIPIENT_ADDRESS_SCREENING_REQUEST.address(),
+    SOME_RECIPIENT_ADDRESS_SCREENING_REQUEST.reference());
   private static final String REVIEW_DECISIONS_PATH = "/internal/v1/compliance-records/" + SOME_EXCHANGE_ID
     + "/review-decisions";
   private static final String DECISION_BODY = """
@@ -111,7 +112,8 @@ class ComplianceServiceClientTest {
       .willReturn(okJson("""
         {"exchangeId": "%1$s",
          "recipientAddressScreenings": [{"asset": "USDT", "address": "0xabc", "result": "CLEAR",
-           "decision": "PROCEED", "screenedAt": "2026-11-30T10:15:30.123456Z"}],
+           "decision": "PROCEED", "screenedAt": "2026-11-30T10:15:30.123456Z",
+           "reference": "%1$s:RECIPIENT_ADDRESS"}],
          "depositScreenings": [{"reference": "%1$s:DEPOSIT", "asset": "USDT", "depositAddress": "0xdef",
            "transactionHash": "0x123", "amount": 250.125, "result": "FLAGGED", "decision": "HOLD",
            "screenedAt": "2026-11-30T11:15:30Z"}],
@@ -122,7 +124,7 @@ class ComplianceServiceClientTest {
         """.formatted(SOME_EXCHANGE_ID))));
     var expected = new ComplianceRecordResponse(SOME_EXCHANGE_ID,
       List.of(new ComplianceRecordResponse.RecipientAddressScreening(Asset.USDT, "0xabc", ScreeningResult.CLEAR,
-        Decision.PROCEED, Instant.parse("2026-11-30T10:15:30.123456Z"))),
+        Decision.PROCEED, Instant.parse("2026-11-30T10:15:30.123456Z"), SOME_EXCHANGE_ID + ":RECIPIENT_ADDRESS")),
       List.of(new ComplianceRecordResponse.DepositScreening(SOME_EXCHANGE_ID + ":DEPOSIT", Asset.USDT, "0xdef",
         "0x123", new BigDecimal("250.125"), ScreeningResult.FLAGGED, Decision.HOLD,
         Instant.parse("2026-11-30T11:15:30Z"))),

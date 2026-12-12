@@ -51,7 +51,7 @@
    - creation: after the Refund Address validation and before the Recipient screening, so both screenings come before `depositAddresses.assign`
    - `RefundAddressService.give`: after the replay check and validation
    - `OperatorRefundAddressService.set`: after the replay check and validation
-   - release: a new `HeldRefundAddressService.decide` takes over the controller's call. It returns a replayed order as it is, screens only a `RELEASE` of the held address on the send Asset, and then calls the command handler. A `REFUSE` is not screened. The screened address is passed to the handler, which re-reads the Exchange in its transaction and refuses a `RELEASE` whose held address is no longer the screened one (a Guest gave another in between) with 409 `CSW-EXC-0022`, as for any concurrent change, so an unscreened address is never released.
+   - release: a new `HeldRefundAddressService.decide` takes over the controller's call. It returns a replayed order as it is, screens only a `RELEASE`, on the send Asset, of the address the order names, and then calls the command handler. A `REFUSE` is not screened. The order names the held address, and `Exchange.decideHeldRefundAddress` already refuses an order whose address is no longer the held one (409 `CSW-EXC-0039`), so the address released is always the address screened.
    
    A replay returns before screening, so it does not screen again.
 

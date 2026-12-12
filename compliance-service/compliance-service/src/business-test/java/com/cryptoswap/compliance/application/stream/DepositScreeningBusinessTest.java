@@ -156,7 +156,8 @@ class DepositScreeningBusinessTest extends BusinessTest {
       WalletScreeningAnswer.screened(false, "LOW"));
     diditStubs.stubTransactionScreening(diditRequestOf(request), TransactionScreeningAnswer.screened("APPROVED",
       "HIGH"));
-    client.screenRecipientAddress(recipientAddressScreeningRequestBuilder().exchangeId(request.exchangeId()).build());
+    client.screenRecipientAddress(recipientAddressScreeningRequestBuilder().exchangeId(request.exchangeId())
+      .reference(request.exchangeId() + ":RECIPIENT_ADDRESS").build());
     send(request);
     decisionsFor(request, 1);
 

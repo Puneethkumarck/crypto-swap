@@ -8,12 +8,14 @@ import lombok.Builder;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 @Builder(toBuilder = true, access = PACKAGE)
 public record AddressScreening(
   UUID id,
   UUID publicId,
   UUID exchangeId,
+  @Nullable String reference,
   Asset asset,
   String address,
   ScreeningResult result,
@@ -31,17 +33,23 @@ public record AddressScreening(
     Objects.requireNonNull(screenedAt, "screenedAt");
   }
 
-  public static AddressScreening createNew(UUID exchangeId, Asset asset, String address, ScreeningResult result,
-    Decision decision, Instant screenedAt) {
+  public static AddressScreening createNew(String reference, UUID exchangeId, Asset asset, String address,
+    ScreeningResult result, Decision decision, Instant screenedAt) {
+    Objects.requireNonNull(reference, "reference");
     return AddressScreening.builder()
       .id(UuidCreator.getTimeBased())
       .publicId(UuidCreator.getTimeBased())
       .exchangeId(exchangeId)
+      .reference(reference)
       .asset(asset)
       .address(address)
       .result(result)
       .decision(decision)
       .screenedAt(screenedAt)
       .build();
+  }
+
+  public boolean screens(UUID otherExchangeId, Asset otherAsset, String otherAddress) {
+    return exchangeId.equals(otherExchangeId) && asset == otherAsset && address.equals(otherAddress);
   }
 }

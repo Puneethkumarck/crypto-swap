@@ -15,6 +15,7 @@ import com.cryptoswap.compliance.api.model.InvalidRecipientAddressScreeningReque
 import com.cryptoswap.compliance.api.model.RecipientAddressScreeningRequest;
 import com.cryptoswap.compliance.application.controller.ErrorCodes;
 import com.cryptoswap.compliance.domain.screening.ComplianceRecordRepository;
+import com.cryptoswap.compliance.domain.screening.model.core.AddressScreening;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
 import com.cryptoswap.compliance.test.RestControllerAbstractTest;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs;
@@ -57,7 +58,8 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
   @CsvSource({"false, LOW, PROCEED", "true, LOW, REFUSE"})
   void shouldAnswerWithTheDecisionOnly(boolean sanctionsHit, String severity, Decision decision) throws Exception {
     // given
-    var request = recipientAddressScreeningRequestBuilder().exchangeId(UUID.randomUUID()).asset(Asset.USDC).build();
+    var request = recipientAddressScreeningRequestBuilder().exchangeId(UUID.randomUUID())
+      .reference(UUID.randomUUID() + ":RECIPIENT_ADDRESS").asset(Asset.USDC).build();
     diditStubs.stubWalletScreening(new WalletScreeningRequest(SOME_ETH_ADDRESS, "ETH"),
       WalletScreeningAnswer.screened(sanctionsHit, severity));
     var expected = new Answer(200, Map.of("exchangeId", request.exchangeId().toString(), "decision",
@@ -75,12 +77,15 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
   void shouldAnswerFromAClearResultEvenWhenALaterScreeningWasUnavailable() throws Exception {
     // given
     var exchangeId = UUID.randomUUID();
-    var clear = addressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.CLEAR)
+    var clear = addressScreeningBuilder().exchangeId(exchangeId).reference(exchangeId + ":RECIPIENT_ADDRESS")
+      .result(ScreeningResult.CLEAR)
       .decision(com.cryptoswap.compliance.domain.screening.model.core.Decision.PROCEED).build();
     complianceRecord.save(clear);
-    complianceRecord.save(addressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.UNAVAILABLE)
+    complianceRecord.save(addressScreeningBuilder().exchangeId(exchangeId).reference(exchangeId + ":RECIPIENT_ADDRESS")
+      .result(ScreeningResult.UNAVAILABLE)
       .screenedAt(clear.screenedAt().plusSeconds(5)).build());
-    var request = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId).build();
+    var request = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId)
+      .reference(exchangeId + ":RECIPIENT_ADDRESS").build();
 
     // when
     var result = screen(objectMapper.writeValueAsString(request));
@@ -93,15 +98,14 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
   }
 
   @Test
-  void shouldScreenAnAddressThatDiffersOnlyInLetterCaseOnItsOwn() throws Exception {
+  void shouldRefuseAReferenceOnRecordForAnAddressThatDiffersOnlyInLetterCase() throws Exception {
     // given
     var exchangeId = UUID.randomUUID();
     var upperCase = SOME_BTC_ADDRESS.toUpperCase(Locale.ROOT);
     diditStubs.stubWalletScreening(new WalletScreeningRequest(SOME_BTC_ADDRESS, "BTC"),
       WalletScreeningAnswer.screened(false, "LOW"));
-    diditStubs.stubWalletScreening(new WalletScreeningRequest(upperCase, "BTC"),
-      WalletScreeningAnswer.screened(true, "LOW"));
-    var lowerCaseRequest = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId).asset(Asset.BTC)
+    var lowerCaseRequest = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId)
+      .reference(exchangeId + ":RECIPIENT_ADDRESS").asset(Asset.BTC)
       .address(SOME_BTC_ADDRESS).build();
     screen(objectMapper.writeValueAsString(lowerCaseRequest));
     var upperCaseRequest = lowerCaseRequest.toBuilder().address(upperCase).build();
@@ -110,10 +114,30 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
     var result = screen(objectMapper.writeValueAsString(upperCaseRequest));
 
     // then
-    assertThat(new Answer(result.getResponse().getStatus(), responseReader.read(result, Map.class)))
-      .usingRecursiveComparison()
-      .isEqualTo(new Answer(200, Map.of("exchangeId", exchangeId.toString(), "decision", "REFUSE")));
-    diditStubs.verifyWalletScreeningCalls(1, new WalletScreeningRequest(upperCase, "BTC"));
+    assertThat(List.of(result.getResponse().getStatus(), responseReader.read(result, Map.class).get("code"),
+      complianceRecord.findByExchangeId(exchangeId).size()))
+      .isEqualTo(List.of(422, "CSW-CMP-0008", 1));
+    diditStubs.verifyWalletScreeningCalls(1, new WalletScreeningRequest(SOME_BTC_ADDRESS, "BTC"));
+  }
+
+  @Test
+  void shouldScreenTheSameAddressAgainUnderANewReference() throws Exception {
+    // given
+    var exchangeId = UUID.randomUUID();
+    var didit = new WalletScreeningRequest(SOME_ETH_ADDRESS, "ETH");
+    diditStubs.stubWalletScreening(didit, WalletScreeningAnswer.screened(false, "LOW"));
+    var first = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId)
+      .reference(exchangeId + ":REFUND_ADDRESS:CREATION").build();
+    screen(objectMapper.writeValueAsString(first));
+
+    // when
+    screen(objectMapper.writeValueAsString(first.toBuilder()
+      .reference(exchangeId + ":REFUND_ADDRESS:G0123456789abcdef").build()));
+
+    // then
+    assertThat(complianceRecord.findByExchangeId(exchangeId)).extracting(AddressScreening::reference)
+      .containsExactly(exchangeId + ":REFUND_ADDRESS:CREATION", exchangeId + ":REFUND_ADDRESS:G0123456789abcdef");
+    diditStubs.verifyWalletScreeningCalls(2, didit);
   }
 
   @Test
@@ -122,8 +146,10 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
     var exchangeId = UUID.randomUUID();
     diditStubs.stubWalletScreening(new WalletScreeningRequest(SOME_ETH_ADDRESS, "ETH"),
       HttpStatus.TOO_MANY_REQUESTS);
-    var request = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId).build();
-    var expected = addressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.UNAVAILABLE).build();
+    var request = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId)
+      .reference(exchangeId + ":RECIPIENT_ADDRESS").build();
+    var expected = addressScreeningBuilder().exchangeId(exchangeId).reference(exchangeId + ":RECIPIENT_ADDRESS")
+      .result(ScreeningResult.UNAVAILABLE).build();
 
     // when
     var result = screen(objectMapper.writeValueAsString(request));
@@ -144,7 +170,8 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
     var exchangeId = UUID.randomUUID();
     var didit = new WalletScreeningRequest(SOME_ETH_ADDRESS, "ETH");
     diditStubs.stubWalletScreening(didit, status);
-    var request = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId).build();
+    var request = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId)
+      .reference(exchangeId + ":RECIPIENT_ADDRESS").build();
 
     // when
     var result = screen(objectMapper.writeValueAsString(request));

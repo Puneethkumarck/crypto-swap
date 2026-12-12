@@ -21,7 +21,7 @@ A Refund Address given by the Guest, set by an operator, or released by an opera
 
 #### Scenario: Held address changed during the release
 - **WHEN** the Guest gives another address while an operator's release of the held one is being screened
-- **THEN** the release answers 409 with `CSW-EXC-0022`, and the new address is not released
+- **THEN** the release answers 409 with `CSW-EXC-0039`, and the new address is not released
 
 #### Scenario: Refusal of a held address
 - **WHEN** an operator refuses a held Refund Address

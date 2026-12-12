@@ -47,12 +47,12 @@ class ReviewBusinessTest extends BusinessTest {
     diditStubs.stubWalletScreening(new WalletScreeningRequest(SOME_ETH_ADDRESS, "ETH"),
       WalletScreeningAnswer.screened(false, "LOW"));
     client.screenRecipientAddress(recipientAddressScreeningRequestBuilder().exchangeId(exchangeId)
-      .asset(Asset.USDT).address(SOME_ETH_ADDRESS).build());
+      .reference(exchangeId + ":RECIPIENT_ADDRESS").asset(Asset.USDT).address(SOME_ETH_ADDRESS).build());
     client.recordReviewDecision(exchangeId, REVIEW_KEY, SOME_REVIEW_DECISION_REQUEST);
     client.linkKycDocument(exchangeId, KYC_KEY, SOME_KYC_DOCUMENT_LINK_REQUEST);
     var expected = new ComplianceRecordResponse(exchangeId,
       List.of(new ComplianceRecordResponse.RecipientAddressScreening(Asset.USDT, SOME_ETH_ADDRESS,
-        ScreeningResult.CLEAR, Decision.PROCEED, Instant.EPOCH)),
+        ScreeningResult.CLEAR, Decision.PROCEED, Instant.EPOCH, exchangeId + ":RECIPIENT_ADDRESS")),
       List.of(),
       List.of(new ComplianceRecordResponse.ReviewDecision(REVIEW_KEY, ReviewOutcome.RELEASE, SOME_OPERATOR,
         Instant.EPOCH)),

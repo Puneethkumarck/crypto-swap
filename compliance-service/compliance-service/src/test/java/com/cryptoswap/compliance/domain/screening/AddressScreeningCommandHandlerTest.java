@@ -2,6 +2,7 @@ package com.cryptoswap.compliance.domain.screening;
 
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_ETH_ADDRESS;
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static com.cryptoswap.compliance.test.fixtures.AddressScreeningFixtures.SOME_SCREENED_AT;
 import static com.cryptoswap.compliance.test.fixtures.AddressScreeningFixtures.addressScreeningBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -50,7 +51,7 @@ class AddressScreeningCommandHandlerTest {
     var expected = addressScreeningBuilder().result(result).decision(decision).screenedAt(SOME_SCREENED_AT).build();
 
     // when
-    handler.record(SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS, result);
+    handler.record(SOME_SCREENING_REFERENCE, SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS, result);
 
     // then
     then(complianceRecordRepository).should().save(saved.capture());
@@ -69,7 +70,8 @@ class AddressScreeningCommandHandlerTest {
       .decision(Decision.HOLD).build();
 
     // when
-    var actual = holding.record(SOME_EXCHANGE_ID, Asset.USDC, SOME_ETH_ADDRESS, ScreeningResult.FLAGGED);
+    var actual = holding.record(SOME_SCREENING_REFERENCE, SOME_EXCHANGE_ID, Asset.USDC, SOME_ETH_ADDRESS,
+      ScreeningResult.FLAGGED);
 
     // then
     assertThat(actual).usingRecursiveComparison().ignoringFields("id", "publicId").isEqualTo(expected);
@@ -82,7 +84,8 @@ class AddressScreeningCommandHandlerTest {
     given(complianceRecordRepository.save(any())).willReturn(stored);
 
     // when
-    var actual = handler.record(SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS, ScreeningResult.FLAGGED);
+    var actual = handler.record(SOME_SCREENING_REFERENCE, SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS,
+      ScreeningResult.FLAGGED);
 
     // then
     assertThat(actual).isSameAs(stored);
