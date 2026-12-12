@@ -1,4 +1,10 @@
-## ADDED Requirements
+# write-offs Specification
+
+## Purpose
+
+TBD - created by archiving change ledger-losses-write-offs. Update Purpose after archive.
+
+## Requirements
 
 ### Requirement: A loss is recorded as a pending write-off
 exchange-service SHALL record a write-off as pending, apart from any Exchange or unassigned deposit. The write-off SHALL carry:
