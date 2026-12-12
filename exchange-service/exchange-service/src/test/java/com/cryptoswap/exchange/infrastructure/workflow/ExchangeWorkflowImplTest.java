@@ -28,6 +28,7 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrde
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
@@ -63,6 +64,8 @@ import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.SellBackPostingEnd;
+import com.cryptoswap.exchange.domain.exchange.model.core.SellBackSettlement;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderOutcome;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
@@ -1747,6 +1750,25 @@ class ExchangeWorkflowImplTest {
     }
 
     @Test
+    void shouldSellBackWhenAReturnIsOrderedForAPayoutThatCouldNotBeRequested() {
+      // given
+      given(venueOrders.applyVenueOrder(EXCHANGE_ID, 1, FIRST_PART_FILLED)).willReturn(ConversionStep.POST_THEN_END);
+      given(payouts.requestPayout(EXCHANGE_ID)).willReturn(null);
+      given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.PAYOUT_FAILED)).willReturn(Recovery.returning());
+      given(returns.requestSellBack(EXCHANGE_ID)).willReturn(new ResultWait(SECOND_ORDER, ORDER_TIMEOUT));
+      orderSettled(FIRST_PART_FILLED);
+      posted(FIRST_ORDER_POSTING, PostingOutcome.POSTED);
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(payouts).should().requestPayout(EXCHANGE_ID));
+
+      // when
+      orderRecovery();
+
+      // then
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(returns).should().requestSellBack(EXCHANGE_ID));
+      then(payouts).shouldHaveNoMoreInteractions();
+    }
+
+    @Test
     void shouldStopForAnOperatorAndApplyACompletedResultThatArrivesAfterTheTimeout() {
       // given
       given(venueOrders.applyVenueOrder(EXCHANGE_ID, 1, FIRST_PART_FILLED)).willReturn(ConversionStep.REPRICE);
@@ -2431,6 +2453,302 @@ class ExchangeWorkflowImplTest {
 
       // then
       then(payouts).should().applyPayout(EXCHANGE_ID, PAID_OUT);
+    }
+
+    @Nested
+    class WhenReturningAConvertedDeposit {
+
+      private static final String SELL_BACK = venueOrderReference(EXCHANGE_ID, 2);
+      private static final String SELL_BACK_POSTING = venueOrderPostingReference(EXCHANGE_ID, 2);
+      private static final String THIRD_SELL_BACK = venueOrderReference(EXCHANGE_ID, 3);
+      private static final String THIRD_SELL_BACK_POSTING = venueOrderPostingReference(EXCHANGE_ID, 3);
+      private static final Duration ORDER_TIMEOUT = Duration.ofMinutes(30);
+      private static final String SHORTFALL = EXCHANGE_ID + ":VENUE_RETURN_SHORTFALL";
+      private static final String SURPLUS = EXCHANGE_ID + ":VENUE_RETURN_SURPLUS_POSTING_TRIGGERED";
+      private static final String RETURN = EXCHANGE_ID + ":VENUE_RETURN_TRIGGERED";
+      private static final String RETURN_POSTING = EXCHANGE_ID + ":VENUE_RETURN_POSTING_TRIGGERED";
+      private static final Duration RETURN_TIMEOUT = Duration.ofHours(2);
+      private static final VenueOrderSignal SOLD_BACK = new VenueOrderSignal(SELL_BACK, VenueOrderOutcome.COMPLETED,
+        "12569099455", Asset.ETH, new BigDecimal("8.1152766"), new BigDecimal("0"), new BigDecimal("0"), Asset.BTC,
+        new BigDecimal("0.49"), new BigDecimal("0.0005"), null);
+      private static final VenueOrderSignal PART_SOLD_BACK = new VenueOrderSignal(SELL_BACK,
+        VenueOrderOutcome.COMPLETED, "12569099455", Asset.ETH, new BigDecimal("5"), new BigDecimal("3.1152766"),
+        new BigDecimal("3.1152766"), Asset.BTC, new BigDecimal("0.3"), new BigDecimal("0.0003"), null);
+      private static final VenueOrderSignal NOT_SOLD_BACK = new VenueOrderSignal(SELL_BACK, VenueOrderOutcome.FAILED,
+        null, null, null, null, null, null, null, null, "refused");
+      private static final VenueOrderSignal THIRD_SOLD_BACK = new VenueOrderSignal(THIRD_SELL_BACK,
+        VenueOrderOutcome.COMPLETED, "12569099456", Asset.ETH, new BigDecimal("3.1152766"), new BigDecimal("0"),
+        new BigDecimal("0"), Asset.BTC, new BigDecimal("0.19"), new BigDecimal("0.0002"), null);
+      private static final PayoutSignal RETURNED = new PayoutSignal(RETURN, PayoutOutcome.COMPLETED, Asset.BTC,
+        new BigDecimal("0.5"), "b6ae22b3aa844210a7041aee7589627c", "0x9c8f", new BigDecimal("0.00002"), null);
+
+      @BeforeEach
+      void stopThePayout() {
+        given(payouts.applyPayout(EXCHANGE_ID, NOT_PAID_OUT)).willReturn(PayoutOutcome.FAILED);
+        given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.PAYOUT_FAILED)).willReturn(Recovery.returning());
+        given(returns.requestSellBack(EXCHANGE_ID)).willReturn(new ResultWait(SELL_BACK, ORDER_TIMEOUT));
+        given(returns.applySellBack(EXCHANGE_ID, SOLD_BACK)).willReturn(ConversionStep.POST_THEN_END);
+        given(returns.requestSellBackPosting(EXCHANGE_ID)).willReturn(new ResultWait(SELL_BACK_POSTING,
+          POSTING_TIMEOUT));
+        given(returns.applySellBackPosting(EXCHANGE_ID, SELL_BACK_POSTING, PostingOutcome.POSTED))
+          .willReturn(SellBackPostingEnd.SOLD_BACK);
+        given(returns.settleSellBack(EXCHANGE_ID)).willReturn(SellBackSettlement.none());
+        given(returns.requestVenueReturn(EXCHANGE_ID)).willReturn(new ResultWait(RETURN, RETURN_TIMEOUT));
+        given(returns.applyVenueReturn(EXCHANGE_ID, RETURNED)).willReturn(PayoutOutcome.COMPLETED);
+        given(returns.requestVenueReturnPosting(EXCHANGE_ID)).willReturn(new ResultWait(RETURN_POSTING,
+          POSTING_TIMEOUT));
+        endTheCooldownAtOnce();
+        paidOut(NOT_PAID_OUT);
+        await().atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> then(payouts).should().applyPayout(EXCHANGE_ID, NOT_PAID_OUT));
+      }
+
+      @Test
+      void shouldSellBackWriteOffTheShortfallThenScreenAndReturnTheSweptAmount() {
+        // given
+        given(returns.settleSellBack(EXCHANGE_ID)).willReturn(SellBackSettlement.shortfall(SHORTFALL));
+        orderRecovery();
+        sellBackSettled(SOLD_BACK);
+        posted(SELL_BACK_POSTING, PostingOutcome.POSTED);
+        shortfallSettled(SHORTFALL, true);
+        returned();
+        InOrder inOrder = Mockito.inOrder(returns, refundScreening, cooldown);
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(returns).should(inOrder).requestSellBack(EXCHANGE_ID);
+        then(returns).should(inOrder).applySellBack(EXCHANGE_ID, SOLD_BACK);
+        then(returns).should(inOrder).requestSellBackPosting(EXCHANGE_ID);
+        then(returns).should(inOrder).applySellBackPosting(EXCHANGE_ID, SELL_BACK_POSTING, PostingOutcome.POSTED);
+        then(returns).should(inOrder).settleSellBack(EXCHANGE_ID);
+        then(returns).should(inOrder).applyShortfall(EXCHANGE_ID, SHORTFALL, true);
+        then(refundScreening).should(inOrder).requestVenueReturnScreening(EXCHANGE_ID);
+        then(returns).should(inOrder).applyVenueReturn(EXCHANGE_ID, RETURNED);
+        then(returns).should(inOrder).applyVenueReturnPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+        then(cooldown).should(inOrder).startCooldown(EXCHANGE_ID);
+        then(payoutPosting).shouldHaveNoInteractions();
+      }
+
+      @Test
+      void shouldWaitForTheShortfallAgainUnderItsNextOriginWhenTheWriteOffIsRejected() {
+        // given
+        var secondShortfall = SHORTFALL + ":2";
+        given(returns.settleSellBack(EXCHANGE_ID)).willReturn(SellBackSettlement.shortfall(SHORTFALL));
+        given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.VENUE_RETURN_SHORTFALL_FAILED)).willReturn(
+          Recovery.retried(new ResultWait(secondShortfall, Duration.ZERO), 0));
+        orderRecovery();
+        sellBackSettled(SOLD_BACK);
+        posted(SELL_BACK_POSTING, PostingOutcome.POSTED);
+        shortfallSettled(SHORTFALL, false);
+        await().atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> then(returns).should().applyShortfall(EXCHANGE_ID, SHORTFALL, false));
+        orderRecovery();
+        shortfallSettled(secondShortfall, true);
+        returned();
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(returns).should().applyShortfall(EXCHANGE_ID, secondShortfall, true);
+        then(returns).should().applyVenueReturn(EXCHANGE_ID, RETURNED);
+      }
+
+      @Test
+      void shouldKeepWaitingWithNoTimeoutForItsOwnShortfall() {
+        // given
+        given(returns.settleSellBack(EXCHANGE_ID)).willReturn(SellBackSettlement.shortfall(SHORTFALL));
+        orderRecovery();
+        sellBackSettled(SOLD_BACK);
+        posted(SELL_BACK_POSTING, PostingOutcome.POSTED);
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(returns).should().settleSellBack(EXCHANGE_ID));
+
+        // when
+        shortfallSettled("another-origin", true);
+        environment.sleep(Duration.ofDays(30));
+
+        // then
+        assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+        then(returns).should(never()).applyShortfall(eq(EXCHANGE_ID), any(), anyBoolean());
+        then(refundScreening).should(never()).requestVenueReturnScreening(EXCHANGE_ID);
+      }
+
+      @Test
+      void shouldSellTheRemainderBackOnARetryAfterAPartFill() {
+        // given
+        given(returns.applySellBack(EXCHANGE_ID, PART_SOLD_BACK)).willReturn(ConversionStep.POST_THEN_REPRICE);
+        given(returns.applySellBackPosting(EXCHANGE_ID, SELL_BACK_POSTING, PostingOutcome.POSTED))
+          .willReturn(SellBackPostingEnd.REMAINDER_LEFT);
+        given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.VENUE_SELL_BACK_FAILED)).willReturn(Recovery.retried(
+          new ResultWait(THIRD_SELL_BACK, ORDER_TIMEOUT), 0));
+        given(returns.applySellBack(EXCHANGE_ID, THIRD_SOLD_BACK)).willReturn(ConversionStep.POST_THEN_END);
+        given(returns.requestSellBackPosting(EXCHANGE_ID)).willReturn(new ResultWait(SELL_BACK_POSTING,
+          POSTING_TIMEOUT), new ResultWait(THIRD_SELL_BACK_POSTING, POSTING_TIMEOUT));
+        given(returns.applySellBackPosting(EXCHANGE_ID, THIRD_SELL_BACK_POSTING, PostingOutcome.POSTED))
+          .willReturn(SellBackPostingEnd.SOLD_BACK);
+        orderRecovery();
+        sellBackSettled(PART_SOLD_BACK);
+        posted(SELL_BACK_POSTING, PostingOutcome.POSTED);
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(returns).should().applySellBackPosting(
+          EXCHANGE_ID, SELL_BACK_POSTING, PostingOutcome.POSTED));
+        orderRecovery();
+        sellBackSettled(THIRD_SOLD_BACK);
+        posted(THIRD_SELL_BACK_POSTING, PostingOutcome.POSTED);
+        returned();
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(returns).should().applySellBack(EXCHANGE_ID, THIRD_SOLD_BACK);
+        then(returns).should().applySellBackPosting(EXCHANGE_ID, THIRD_SELL_BACK_POSTING, PostingOutcome.POSTED);
+        then(returns).should(times(1)).settleSellBack(EXCHANGE_ID);
+      }
+
+      @Test
+      void shouldSellBackUnderTheNextReferenceOnARetryOfARejectedSellBack() {
+        // given
+        given(returns.applySellBack(EXCHANGE_ID, NOT_SOLD_BACK)).willReturn(ConversionStep.STOP);
+        given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.VENUE_SELL_BACK_FAILED)).willReturn(Recovery.retried(
+          new ResultWait(THIRD_SELL_BACK, ORDER_TIMEOUT), 0));
+        given(returns.applySellBack(EXCHANGE_ID, THIRD_SOLD_BACK)).willReturn(ConversionStep.POST_THEN_END);
+        given(returns.requestSellBackPosting(EXCHANGE_ID)).willReturn(new ResultWait(THIRD_SELL_BACK_POSTING,
+          POSTING_TIMEOUT));
+        given(returns.applySellBackPosting(EXCHANGE_ID, THIRD_SELL_BACK_POSTING, PostingOutcome.POSTED))
+          .willReturn(SellBackPostingEnd.SOLD_BACK);
+        orderRecovery();
+        sellBackSettled(NOT_SOLD_BACK);
+        await().atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> then(returns).should().applySellBack(EXCHANGE_ID, NOT_SOLD_BACK));
+        orderRecovery();
+        sellBackSettled(THIRD_SOLD_BACK);
+        posted(THIRD_SELL_BACK_POSTING, PostingOutcome.POSTED);
+        returned();
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(returns).should().applySellBack(EXCHANGE_ID, THIRD_SOLD_BACK);
+        then(returns).should(times(1)).requestSellBackPosting(EXCHANGE_ID);
+      }
+
+      @Test
+      void shouldPostARefusedSellBackPostingUnderTheSecondReferenceOnARetry() {
+        // given
+        var secondAttempt = SELL_BACK_POSTING + ":2";
+        given(returns.applySellBackPosting(EXCHANGE_ID, SELL_BACK_POSTING, PostingOutcome.REFUSED))
+          .willReturn(SellBackPostingEnd.REFUSED);
+        given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.VENUE_SELL_BACK_POSTING_FAILED)).willReturn(
+          Recovery.retried(new ResultWait(secondAttempt, POSTING_TIMEOUT), 0));
+        given(returns.applySellBackPosting(EXCHANGE_ID, secondAttempt, PostingOutcome.POSTED))
+          .willReturn(SellBackPostingEnd.SOLD_BACK);
+        orderRecovery();
+        sellBackSettled(SOLD_BACK);
+        posted(SELL_BACK_POSTING, PostingOutcome.REFUSED);
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(returns).should().applySellBackPosting(
+          EXCHANGE_ID, SELL_BACK_POSTING, PostingOutcome.REFUSED));
+        orderRecovery();
+        posted(secondAttempt, PostingOutcome.POSTED);
+        returned();
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(returns).should().applySellBackPosting(EXCHANGE_ID, secondAttempt, PostingOutcome.POSTED);
+        then(returns).should().settleSellBack(EXCHANGE_ID);
+      }
+
+      @Test
+      void shouldPostASurplusBeforeTheReturn() {
+        // given
+        given(returns.settleSellBack(EXCHANGE_ID)).willReturn(SellBackSettlement.surplus(new ResultWait(SURPLUS,
+          POSTING_TIMEOUT)));
+        orderRecovery();
+        sellBackSettled(SOLD_BACK);
+        posted(SELL_BACK_POSTING, PostingOutcome.POSTED);
+        posted(SURPLUS, PostingOutcome.POSTED);
+        returned();
+        InOrder inOrder = Mockito.inOrder(returns, refundScreening);
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(returns).should(inOrder).applySurplusPosting(EXCHANGE_ID, SURPLUS, PostingOutcome.POSTED);
+        then(refundScreening).should(inOrder).requestVenueReturnScreening(EXCHANGE_ID);
+      }
+
+      @Test
+      void shouldGoStraightOnToTheReturnWhenNothingIsLeftToSettle() {
+        // given
+        orderRecovery();
+        sellBackSettled(SOLD_BACK);
+        posted(SELL_BACK_POSTING, PostingOutcome.POSTED);
+        returned();
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(returns).should(never()).applyShortfall(eq(EXCHANGE_ID), any(), anyBoolean());
+        then(returns).should(never()).applySurplusPosting(eq(EXCHANGE_ID), any(), any());
+        then(returns).should().applyVenueReturnPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+      }
+
+      @Test
+      void shouldSellBackOnceTheOperatorGivesAnAddress() {
+        // given
+        given(returns.requestSellBack(EXCHANGE_ID)).willReturn(null, new ResultWait(SELL_BACK, ORDER_TIMEOUT));
+        orderRecovery();
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(returns).should().requestSellBack(EXCHANGE_ID));
+        client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).refundAddressGiven();
+        sellBackSettled(SOLD_BACK);
+        posted(SELL_BACK_POSTING, PostingOutcome.POSTED);
+        returned();
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(returns).should(times(2)).requestSellBack(EXCHANGE_ID);
+        then(returns).should().applySellBack(EXCHANGE_ID, SOLD_BACK);
+      }
+
+      @Test
+      void shouldSellBackOnceTheOperatorReleasesAHeldAddress() {
+        // given
+        given(returns.requestSellBack(EXCHANGE_ID)).willReturn(null, new ResultWait(SELL_BACK, ORDER_TIMEOUT));
+        orderRecovery();
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(returns).should().requestSellBack(EXCHANGE_ID));
+        orderRecovery();
+        sellBackSettled(SOLD_BACK);
+        posted(SELL_BACK_POSTING, PostingOutcome.POSTED);
+        returned();
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(returns).should(times(2)).requestSellBack(EXCHANGE_ID);
+      }
+
+      private void returned() {
+        paidOut(RETURNED);
+        posted(RETURN_POSTING, PostingOutcome.POSTED);
+      }
+
+      private void sellBackSettled(VenueOrderSignal result) {
+        client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).venueOrderSettled(result);
+      }
+
+      private void shortfallSettled(String origin, boolean posted) {
+        client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).shortfallSettled(
+          new ShortfallSignal(origin, posted));
+      }
     }
 
     @Nested
