@@ -54,7 +54,7 @@ class ComplianceServiceClientTest {
   private static final WireMockServer SERVER = new WireMockServer(wireMockConfig().dynamicPort());
   private static final String PATH = "/internal/v1/screenings/recipient-address";
   private static final String REQUEST_BODY = """
-    {"exchangeId": "%s", "asset": "USDT", "address": "%s", "reference": "%s"}
+    {"exchangeId": "%s", "asset": "USDT", "address": "%s", "reference": "%s", "unassignedDepositId": null}
     """.formatted(SOME_EXCHANGE_ID, SOME_RECIPIENT_ADDRESS_SCREENING_REQUEST.address(),
     SOME_RECIPIENT_ADDRESS_SCREENING_REQUEST.reference());
   private static final String REVIEW_DECISIONS_PATH = "/internal/v1/compliance-records/" + SOME_EXCHANGE_ID

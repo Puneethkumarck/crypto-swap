@@ -15,6 +15,7 @@ import com.cryptoswap.compliance.domain.exceptions.ReusedScreeningReferenceExcep
 import com.cryptoswap.compliance.domain.exceptions.ScreeningProviderClientException;
 import com.cryptoswap.compliance.domain.screening.model.core.Decision;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
+import com.cryptoswap.compliance.domain.screening.model.core.ScreeningSubject;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -51,15 +52,18 @@ class RecipientAddressScreeningServiceTest {
     // given
     given(queryHandler.findFirstSettled(SOME_SCREENING_REFERENCE)).willReturn(Optional.empty());
     given(screeningProvider.screenAddress(Asset.USDT, SOME_ETH_ADDRESS)).willReturn(result);
-    given(commandHandler.record(SOME_SCREENING_REFERENCE, SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS, result))
+    given(commandHandler.record(SOME_SCREENING_REFERENCE, ScreeningSubject.exchange(SOME_EXCHANGE_ID), Asset.USDT,
+      SOME_ETH_ADDRESS, result))
       .willReturn(addressScreeningBuilder().result(result).decision(decision).build());
 
     // when
-    var actual = service.screen(SOME_SCREENING_REFERENCE, SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS);
+    var actual = service.screen(SOME_SCREENING_REFERENCE, ScreeningSubject.exchange(SOME_EXCHANGE_ID), Asset.USDT,
+      SOME_ETH_ADDRESS);
 
     // then
     assertThat(actual).isEqualTo(decision);
-    then(commandHandler).should().record(SOME_SCREENING_REFERENCE, SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS,
+    then(commandHandler).should().record(SOME_SCREENING_REFERENCE, ScreeningSubject.exchange(SOME_EXCHANGE_ID),
+      Asset.USDT, SOME_ETH_ADDRESS,
       result);
   }
 
@@ -73,7 +77,8 @@ class RecipientAddressScreeningServiceTest {
       .willReturn(Optional.of(earlier));
 
     // when
-    var actual = service.screen(SOME_SCREENING_REFERENCE, SOME_EXCHANGE_ID, Asset.BTC, SOME_ETH_ADDRESS);
+    var actual = service.screen(SOME_SCREENING_REFERENCE, ScreeningSubject.exchange(SOME_EXCHANGE_ID), Asset.BTC,
+      SOME_ETH_ADDRESS);
 
     // then
     assertThat(actual).isEqualTo(recorded);
@@ -87,7 +92,7 @@ class RecipientAddressScreeningServiceTest {
       .willReturn(Optional.of(earlier));
 
     // when
-    service.screen(SOME_SCREENING_REFERENCE, SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS);
+    service.screen(SOME_SCREENING_REFERENCE, ScreeningSubject.exchange(SOME_EXCHANGE_ID), Asset.USDT, SOME_ETH_ADDRESS);
 
     // then
     then(screeningProvider).shouldHaveNoInteractions();
@@ -103,7 +108,8 @@ class RecipientAddressScreeningServiceTest {
 
     // when
     var thrown = catchThrowable(
-      () -> service.screen(SOME_SCREENING_REFERENCE, SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS));
+      () -> service.screen(SOME_SCREENING_REFERENCE, ScreeningSubject.exchange(SOME_EXCHANGE_ID), Asset.USDT,
+        SOME_ETH_ADDRESS));
 
     // then
     assertThat(thrown).isSameAs(refused);
@@ -112,27 +118,30 @@ class RecipientAddressScreeningServiceTest {
 
   @ParameterizedTest
   @MethodSource("otherScreenings")
-  void shouldRefuseAReferenceOnRecordForAnotherAddressWithoutScreening(UUID exchangeId, Asset asset, String address) {
+  void shouldRefuseAReferenceOnRecordForAnotherAddressWithoutScreening(ScreeningSubject subject, Asset asset,
+    String address) {
     // given
     var earlier = addressScreeningBuilder().result(ScreeningResult.CLEAR).decision(Decision.PROCEED).build();
     given(queryHandler.findFirstSettled(SOME_SCREENING_REFERENCE)).willReturn(Optional.of(earlier));
 
     // when
-    var thrown = catchThrowable(() -> service.screen(SOME_SCREENING_REFERENCE, exchangeId, asset, address));
+    var thrown = catchThrowable(() -> service.screen(SOME_SCREENING_REFERENCE, subject, asset, address));
 
     // then
     assertThat(thrown).isInstanceOf(ReusedScreeningReferenceException.class)
-      .hasMessage("Reference %s is on record for another address of Exchange %s, not this one of Exchange %s"
-        .formatted(SOME_SCREENING_REFERENCE, SOME_EXCHANGE_ID, exchangeId));
+      .hasMessage("Reference %s is on record for another address of Exchange %s, not this one of %s"
+        .formatted(SOME_SCREENING_REFERENCE, SOME_EXCHANGE_ID, subject));
     then(screeningProvider).shouldHaveNoInteractions();
     then(commandHandler).shouldHaveNoInteractions();
   }
 
   static Stream<Arguments> otherScreenings() {
     return Stream.of(
-      Arguments.of(SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS.toUpperCase(Locale.ROOT)),
-      Arguments.of(SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS + " "),
-      Arguments.of(SOME_EXCHANGE_ID, Asset.ETH, SOME_ETH_ADDRESS),
-      Arguments.of(UUID.fromString("00000000-0000-0000-0000-000000000183"), Asset.USDT, SOME_ETH_ADDRESS));
+      Arguments.of(ScreeningSubject.exchange(SOME_EXCHANGE_ID), Asset.USDT, SOME_ETH_ADDRESS.toUpperCase(Locale.ROOT)),
+      Arguments.of(ScreeningSubject.exchange(SOME_EXCHANGE_ID), Asset.USDT, SOME_ETH_ADDRESS + " "),
+      Arguments.of(ScreeningSubject.exchange(SOME_EXCHANGE_ID), Asset.ETH, SOME_ETH_ADDRESS),
+      Arguments.of(ScreeningSubject.exchange(UUID.fromString("00000000-0000-0000-0000-000000000183")), Asset.USDT,
+        SOME_ETH_ADDRESS),
+      Arguments.of(ScreeningSubject.unassignedDeposit(SOME_EXCHANGE_ID), Asset.USDT, SOME_ETH_ADDRESS));
   }
 }

@@ -10,6 +10,7 @@ import com.cryptoswap.compliance.BusinessTest;
 import com.cryptoswap.compliance.api.model.ApiError;
 import com.cryptoswap.compliance.api.model.Asset;
 import com.cryptoswap.compliance.api.model.Decision;
+import com.cryptoswap.compliance.api.model.RecipientAddressScreeningRequest;
 import com.cryptoswap.compliance.api.model.ScreeningDecisionResponse;
 import com.cryptoswap.compliance.client.ComplianceServiceClientAutoConfiguration;
 import com.cryptoswap.compliance.client.ComplianceServiceException;
@@ -111,6 +112,25 @@ class RecipientAddressScreeningBusinessTest extends BusinessTest {
     // then
     assertThat(new Outcome(List.of(later), recordOf(exchangeId))).usingRecursiveComparison().isEqualTo(expected);
     diditStubs.verifyWalletScreeningCalls(2, didit);
+  }
+
+  @Test
+  void shouldScreenTheReturnDestinationOfAnUnassignedDepositOnceUnderItsReference() {
+    // given
+    var depositId = UUID.randomUUID();
+    var didit = new WalletScreeningRequest(SOME_BTC_ADDRESS, "BTC");
+    diditStubs.stubWalletScreening(didit, WalletScreeningAnswer.screened(false, "LOW"));
+    var request = RecipientAddressScreeningRequest.forUnassignedDeposit(depositId, Asset.BTC, SOME_BTC_ADDRESS,
+      depositId + ":RETURN_DESTINATION:U0123456789abcdef");
+    var expected = List.of(new ScreeningDecisionResponse(null, Decision.PROCEED, depositId),
+      new ScreeningDecisionResponse(null, Decision.PROCEED, depositId));
+
+    // when
+    var actual = List.of(client.screenRecipientAddress(request), client.screenRecipientAddress(request));
+
+    // then
+    assertThat(actual).isEqualTo(expected);
+    diditStubs.verifyWalletScreeningCalls(1, didit);
   }
 
   @Test

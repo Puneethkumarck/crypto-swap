@@ -35,8 +35,12 @@ public class AddressScreeningEntity {
   private @Nullable UUID publicId;
 
   @JdbcTypeCode(SqlTypes.VARCHAR)
-  @Column(name = "exchange_id", nullable = false, length = 36)
+  @Column(name = "exchange_id", length = 36)
   private @Nullable UUID exchangeId;
+
+  @JdbcTypeCode(SqlTypes.VARCHAR)
+  @Column(name = "unassigned_deposit_id", length = 36)
+  private @Nullable UUID unassignedDepositId;
 
   @Column(length = 128)
   private @Nullable String reference;

@@ -10,6 +10,7 @@ import com.cryptoswap.compliance.domain.common.model.Asset;
 import com.cryptoswap.compliance.domain.screening.model.core.AddressScreening;
 import com.cryptoswap.compliance.domain.screening.model.core.Decision;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
+import com.cryptoswap.compliance.domain.screening.model.core.ScreeningSubject;
 import lombok.Builder;
 import lombok.NoArgsConstructor;
 import java.time.Instant;
@@ -40,6 +41,7 @@ public final class AddressScreeningFixtures {
   @Builder(builderMethodName = "newAddressScreening", builderClassName = "AddressScreeningBuilder")
   private static AddressScreening addressScreening(String reference, UUID exchangeId, Asset asset, String address,
     ScreeningResult result, Decision decision, Instant screenedAt) {
-    return AddressScreening.createNew(reference, exchangeId, asset, address, result, decision, screenedAt);
+    return AddressScreening.createNew(reference, ScreeningSubject.exchange(exchangeId), asset, address, result,
+      decision, screenedAt);
   }
 }

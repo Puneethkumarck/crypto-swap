@@ -16,6 +16,7 @@ import com.cryptoswap.compliance.domain.screening.model.core.CompliancePolicy;
 import com.cryptoswap.compliance.domain.screening.model.core.Decision;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningPolicy;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
+import com.cryptoswap.compliance.domain.screening.model.core.ScreeningSubject;
 import java.time.Clock;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,7 +52,8 @@ class AddressScreeningCommandHandlerTest {
     var expected = addressScreeningBuilder().result(result).decision(decision).screenedAt(SOME_SCREENED_AT).build();
 
     // when
-    handler.record(SOME_SCREENING_REFERENCE, SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS, result);
+    handler.record(SOME_SCREENING_REFERENCE, ScreeningSubject.exchange(SOME_EXCHANGE_ID), Asset.USDT, SOME_ETH_ADDRESS,
+      result);
 
     // then
     then(complianceRecordRepository).should().save(saved.capture());
@@ -70,7 +72,8 @@ class AddressScreeningCommandHandlerTest {
       .decision(Decision.HOLD).build();
 
     // when
-    var actual = holding.record(SOME_SCREENING_REFERENCE, SOME_EXCHANGE_ID, Asset.USDC, SOME_ETH_ADDRESS,
+    var actual = holding.record(SOME_SCREENING_REFERENCE, ScreeningSubject.exchange(SOME_EXCHANGE_ID), Asset.USDC,
+      SOME_ETH_ADDRESS,
       ScreeningResult.FLAGGED);
 
     // then
@@ -84,7 +87,8 @@ class AddressScreeningCommandHandlerTest {
     given(complianceRecordRepository.save(any())).willReturn(stored);
 
     // when
-    var actual = handler.record(SOME_SCREENING_REFERENCE, SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS,
+    var actual = handler.record(SOME_SCREENING_REFERENCE, ScreeningSubject.exchange(SOME_EXCHANGE_ID), Asset.USDT,
+      SOME_ETH_ADDRESS,
       ScreeningResult.FLAGGED);
 
     // then

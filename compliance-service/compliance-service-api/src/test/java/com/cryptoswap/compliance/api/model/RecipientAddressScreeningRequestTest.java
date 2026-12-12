@@ -1,5 +1,6 @@
 package com.cryptoswap.compliance.api.model;
 
+import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_DEPOSIT_ADDRESS_SCREENING_REQUEST;
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_RECIPIENT_ADDRESS_SCREENING_REQUEST;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -29,6 +30,15 @@ class RecipientAddressScreeningRequestTest {
   void shouldAcceptACompleteRequest() {
     // when
     var actual = violationsOf(SOME_RECIPIENT_ADDRESS_SCREENING_REQUEST);
+
+    // then
+    assertThat(actual).isEmpty();
+  }
+
+  @Test
+  void shouldAcceptARequestNamingAnUnassignedDepositInsteadOfAnExchange() {
+    // when
+    var actual = violationsOf(SOME_DEPOSIT_ADDRESS_SCREENING_REQUEST);
 
     // then
     assertThat(actual).isEmpty();

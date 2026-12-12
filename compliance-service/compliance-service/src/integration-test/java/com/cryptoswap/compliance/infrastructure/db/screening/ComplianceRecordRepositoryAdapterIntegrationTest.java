@@ -10,6 +10,7 @@ import com.cryptoswap.compliance.domain.screening.ComplianceRecordRepository;
 import com.cryptoswap.compliance.domain.screening.model.core.AddressScreening;
 import com.cryptoswap.compliance.domain.screening.model.core.Decision;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
+import com.cryptoswap.compliance.domain.screening.model.core.ScreeningSubject;
 import com.cryptoswap.compliance.test.FullContextIntegrationTest;
 import com.github.f4b6a3.uuid.UuidCreator;
 import tools.jackson.databind.ObjectMapper;
@@ -108,7 +109,7 @@ class ComplianceRecordRepositoryAdapterIntegrationTest extends FullContextIntegr
     // given
     var exchangeId = UUID.randomUUID();
     var unreferenced = new AddressScreening(UuidCreator.getTimeBased(), UuidCreator.getTimeBased(), exchangeId, null,
-      Asset.BTC, SOME_BTC_ADDRESS, ScreeningResult.CLEAR, Decision.PROCEED, SOME_SCREENED_AT);
+      null, Asset.BTC, SOME_BTC_ADDRESS, ScreeningResult.CLEAR, Decision.PROCEED, SOME_SCREENED_AT);
     repository.save(unreferenced);
 
     // when
@@ -136,6 +137,23 @@ class ComplianceRecordRepositoryAdapterIntegrationTest extends FullContextIntegr
 
     // then
     assertThat(actual).usingRecursiveComparison().isEqualTo(List.of(earlier, later));
+  }
+
+  @Test
+  void shouldFindAScreeningOfAnUnassignedDepositByItsReferenceAndInNoExchangesRecord() {
+    // given
+    var depositId = UUID.randomUUID();
+    var reference = depositId + ":RETURN_DESTINATION:U0123456789abcdef";
+    var screening = AddressScreening.createNew(reference, ScreeningSubject.unassignedDeposit(depositId), Asset.BTC,
+      SOME_BTC_ADDRESS, ScreeningResult.CLEAR, Decision.PROCEED, SOME_SCREENED_AT);
+    repository.save(screening);
+
+    // when
+    var actual = repository.findFirstSettled(reference);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(Optional.of(screening));
+    assertThat(repository.findByExchangeId(depositId)).isEmpty();
   }
 
   @Test

@@ -2,6 +2,7 @@ package com.cryptoswap.compliance.api.model;
 
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_BTC_ADDRESS;
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_ETH_ADDRESS;
+import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_UNASSIGNED_DEPOSIT_ID;
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.recipientAddressScreeningRequestBuilder;
 
 import java.util.stream.Stream;
@@ -12,13 +13,16 @@ import org.junit.jupiter.params.provider.ArgumentsProvider;
 public class InvalidRecipientAddressScreeningRequestProvider implements ArgumentsProvider {
 
   private static final String NOT_AN_ADDRESS = "must be an address on the network of the asset";
+  private static final String NOT_ONE_SUBJECT = "must name exactly one of exchangeId and unassignedDepositId";
 
   @Override
   @SuppressWarnings("NullAway") // a missing field is what these requests are made of
   public Stream<? extends Arguments> provideArguments(ExtensionContext context) {
     return Stream.of(
       Arguments.of(recipientAddressScreeningRequestBuilder().exchangeId(null).build(), "exchangeId",
-        "must not be null"),
+        NOT_ONE_SUBJECT),
+      Arguments.of(recipientAddressScreeningRequestBuilder().unassignedDepositId(SOME_UNASSIGNED_DEPOSIT_ID).build(),
+        "exchangeId", NOT_ONE_SUBJECT),
       Arguments.of(recipientAddressScreeningRequestBuilder().asset(null).build(), "asset", "must not be null"),
       Arguments.of(recipientAddressScreeningRequestBuilder().reference(null).build(), "reference",
         "must not be blank"),

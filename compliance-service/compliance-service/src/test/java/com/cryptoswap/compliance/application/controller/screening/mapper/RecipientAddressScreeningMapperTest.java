@@ -1,9 +1,7 @@
 package com.cryptoswap.compliance.application.controller.screening.mapper;
 
-import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_EXCHANGE_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.cryptoswap.compliance.api.model.ScreeningDecisionResponse;
 import com.cryptoswap.compliance.domain.common.model.Asset;
 import com.cryptoswap.compliance.domain.screening.model.core.Decision;
 import java.util.Arrays;
@@ -26,12 +24,11 @@ class RecipientAddressScreeningMapperTest {
 
   @ParameterizedTest
   @EnumSource(Decision.class)
-  void shouldAnswerWithTheExchangeIdAndDecision(Decision decision) {
+  void shouldAnswerTheDecisionOfTheSameName(Decision decision) {
     // when
-    var actual = mapper.toResponse(SOME_EXCHANGE_ID, decision);
+    var actual = mapper.toResponse(decision);
 
     // then
-    assertThat(actual).usingRecursiveComparison().isEqualTo(new ScreeningDecisionResponse(SOME_EXCHANGE_ID,
-      com.cryptoswap.compliance.api.model.Decision.valueOf(decision.name())));
+    assertThat(actual).isEqualTo(com.cryptoswap.compliance.api.model.Decision.valueOf(decision.name()));
   }
 }

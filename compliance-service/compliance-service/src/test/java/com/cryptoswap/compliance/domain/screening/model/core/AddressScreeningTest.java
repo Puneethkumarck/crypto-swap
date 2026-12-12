@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.compliance.domain.common.model.Asset;
+import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -25,12 +26,13 @@ class AddressScreeningTest {
   @Test
   void shouldRecordWhatWasScreenedAndDecided() {
     // given
-    var expected = new AddressScreening(UUID.randomUUID(), UUID.randomUUID(), SOME_EXCHANGE_ID,
+    var expected = new AddressScreening(UUID.randomUUID(), UUID.randomUUID(), SOME_EXCHANGE_ID, null,
       SOME_SCREENING_REFERENCE, Asset.USDT,
       SOME_ETH_ADDRESS, ScreeningResult.CLEAR, Decision.PROCEED, SOME_SCREENED_AT);
 
     // when
-    var actual = AddressScreening.createNew(SOME_SCREENING_REFERENCE, SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS,
+    var actual = AddressScreening.createNew(SOME_SCREENING_REFERENCE, ScreeningSubject.exchange(SOME_EXCHANGE_ID),
+      Asset.USDT, SOME_ETH_ADDRESS,
       ScreeningResult.CLEAR,
       Decision.PROCEED, SOME_SCREENED_AT);
 
@@ -41,12 +43,14 @@ class AddressScreeningTest {
   @Test
   void shouldGiveEachNewScreeningTimeBasedIdsOfItsOwn() {
     // given
-    var first = AddressScreening.createNew(SOME_SCREENING_REFERENCE, SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS,
+    var first = AddressScreening.createNew(SOME_SCREENING_REFERENCE, ScreeningSubject.exchange(SOME_EXCHANGE_ID),
+      Asset.USDT, SOME_ETH_ADDRESS,
       ScreeningResult.CLEAR,
       Decision.PROCEED, SOME_SCREENED_AT);
 
     // when
-    var second = AddressScreening.createNew(SOME_SCREENING_REFERENCE, SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS,
+    var second = AddressScreening.createNew(SOME_SCREENING_REFERENCE, ScreeningSubject.exchange(SOME_EXCHANGE_ID),
+      Asset.USDT, SOME_ETH_ADDRESS,
       ScreeningResult.CLEAR,
       Decision.PROCEED, SOME_SCREENED_AT);
 
@@ -65,11 +69,19 @@ class AddressScreeningTest {
       .hasMessage(field);
   }
 
+  @Test
+  void shouldRefuseAScreeningOfNoSubjectOrOfBoth() {
+    // then
+    assertThatThrownBy(() -> SOME_ADDRESS_SCREENING.toBuilder().exchangeId(null).build())
+      .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> SOME_ADDRESS_SCREENING.toBuilder().unassignedDepositId(UUID.randomUUID()).build())
+      .isInstanceOf(IllegalArgumentException.class);
+  }
+
   private static Stream<Arguments> screeningsWithAMissingField() {
     return Stream.of(
       Arguments.of(SOME_ADDRESS_SCREENING.toBuilder().id(null), "id"),
       Arguments.of(SOME_ADDRESS_SCREENING.toBuilder().publicId(null), "publicId"),
-      Arguments.of(SOME_ADDRESS_SCREENING.toBuilder().exchangeId(null), "exchangeId"),
       Arguments.of(SOME_ADDRESS_SCREENING.toBuilder().asset(null), "asset"),
       Arguments.of(SOME_ADDRESS_SCREENING.toBuilder().address(null), "address"),
       Arguments.of(SOME_ADDRESS_SCREENING.toBuilder().result(null), "result"),
@@ -80,8 +92,9 @@ class AddressScreeningTest {
   @Test
   void shouldRefuseANewScreeningWithoutAReference() {
     // when / then
-    assertThatThrownBy(() -> AddressScreening.createNew(null, SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS,
-      ScreeningResult.CLEAR, Decision.PROCEED, SOME_SCREENED_AT))
+    assertThatThrownBy(
+      () -> AddressScreening.createNew(null, ScreeningSubject.exchange(SOME_EXCHANGE_ID), Asset.USDT, SOME_ETH_ADDRESS,
+        ScreeningResult.CLEAR, Decision.PROCEED, SOME_SCREENED_AT))
       .isInstanceOf(NullPointerException.class)
       .hasMessage("reference");
   }
@@ -101,7 +114,7 @@ class AddressScreeningTest {
     "USDT, 0x94F1B9B64E2932F6A2DB338F616844400CD58E8A, false"})
   void shouldTellWhetherItScreenedTheSameAddress(Asset asset, String address, boolean expected) {
     // when
-    var actual = SOME_ADDRESS_SCREENING.screens(SOME_EXCHANGE_ID, asset, address);
+    var actual = SOME_ADDRESS_SCREENING.screens(ScreeningSubject.exchange(SOME_EXCHANGE_ID), asset, address);
 
     // then
     assertThat(actual).isEqualTo(expected);
@@ -110,9 +123,22 @@ class AddressScreeningTest {
   @Test
   void shouldNotTakeAScreeningOfAnotherExchangeForItsOwn() {
     // when
-    var actual = SOME_ADDRESS_SCREENING.screens(UUID.randomUUID(), Asset.USDT, SOME_ETH_ADDRESS);
+    var actual = SOME_ADDRESS_SCREENING.screens(ScreeningSubject.exchange(UUID.randomUUID()), Asset.USDT,
+      SOME_ETH_ADDRESS);
 
     // then
     assertThat(actual).isFalse();
+  }
+
+  @Test
+  void shouldRecordAScreeningOfAnUnassignedDepositUnderTheDeposit() {
+    // when
+    var actual = AddressScreening.createNew(SOME_SCREENING_REFERENCE,
+      ScreeningSubject.unassignedDeposit(SOME_EXCHANGE_ID), Asset.USDT, SOME_ETH_ADDRESS, ScreeningResult.CLEAR,
+      Decision.PROCEED, SOME_SCREENED_AT);
+
+    // then
+    assertThat(List.of(actual.subject(), actual.screens(ScreeningSubject.exchange(SOME_EXCHANGE_ID), Asset.USDT,
+      SOME_ETH_ADDRESS))).containsExactly(ScreeningSubject.unassignedDeposit(SOME_EXCHANGE_ID), false);
   }
 }
