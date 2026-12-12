@@ -36,6 +36,7 @@ import com.cryptoswap.exchange.domain.exceptions.RefundAddressRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.ReportNotDueException;
 import com.cryptoswap.exchange.domain.exceptions.ReportTimeInFutureException;
 import com.cryptoswap.exchange.domain.exceptions.RescreenNotOfferedException;
+import com.cryptoswap.exchange.domain.exceptions.ReturnDestinationRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.ReviewNotOpenException;
 import com.cryptoswap.exchange.domain.exceptions.TooManyDecimalsException;
 import com.cryptoswap.exchange.domain.exceptions.TooManyOpenExchangesException;
@@ -141,6 +142,12 @@ class GlobalExceptionHandler {
   @ResponseStatus(HttpStatus.BAD_REQUEST)
   ResponseEntity<ApiError> handleRefundAddressRefused(RefundAddressRefusedException exception) {
     return refused(ErrorCodes.REFUND_ADDRESS_REFUSED, exception);
+  }
+
+  @ExceptionHandler(ReturnDestinationRefusedException.class)
+  @ResponseStatus(HttpStatus.BAD_REQUEST)
+  ResponseEntity<ApiError> handleReturnDestinationRefused(ReturnDestinationRefusedException exception) {
+    return refused(ErrorCodes.RETURN_DESTINATION_REFUSED, exception);
   }
 
   @ExceptionHandler(IdempotencyException.class)

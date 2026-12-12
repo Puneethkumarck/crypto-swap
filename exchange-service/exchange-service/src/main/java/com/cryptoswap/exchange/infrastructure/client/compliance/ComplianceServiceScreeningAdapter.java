@@ -25,19 +25,45 @@ class ComplianceServiceScreeningAdapter implements AddressScreening {
   @Override
   @Retryable(includes = DependencyUnavailableException.class, maxRetries = 2, delay = 200, multiplier = 2, maxDelay = 2000, jitter = 100)
   public ScreeningDecision screen(String reference, UUID exchangeId, Asset asset, String address) {
-    ScreeningDecisionResponse answer;
-    try {
-      answer = complianceServiceClient.screenRecipientAddress(new RecipientAddressScreeningRequest(exchangeId,
-        assetOf(asset), address, reference));
-    } catch (ComplianceServiceException e) {
-      throw ComplianceServiceFailures.translate(e);
-    }
-    if (answer == null || answer.exchangeId() == null) {
+    var answer = ask(new RecipientAddressScreeningRequest(exchangeId, assetOf(asset), address, reference));
+    if (answer.exchangeId() == null) {
       throw DependencyUnavailableException.unusableAnswer(SERVICE, "no answer, or one without its Exchange", null);
     }
     if (!exchangeId.equals(answer.exchangeId())) {
       throw DependencyRefusedException.unusableAnswer(SERVICE, "a decision about another Exchange", null);
     }
+    return decisionOf(answer);
+  }
+
+  @Override
+  @Retryable(includes = DependencyUnavailableException.class, maxRetries = 2, delay = 200, multiplier = 2, maxDelay = 2000, jitter = 100)
+  public ScreeningDecision screenForUnassignedDeposit(String reference, UUID unassignedDepositId, Asset asset,
+    String address) {
+    var answer = ask(RecipientAddressScreeningRequest.forUnassignedDeposit(unassignedDepositId, assetOf(asset),
+      address, reference));
+    if (answer.unassignedDepositId() == null) {
+      throw DependencyUnavailableException.unusableAnswer(SERVICE, "an answer without its unassigned deposit", null);
+    }
+    if (!unassignedDepositId.equals(answer.unassignedDepositId()) || answer.exchangeId() != null) {
+      throw DependencyRefusedException.unusableAnswer(SERVICE, "a decision about another subject", null);
+    }
+    return decisionOf(answer);
+  }
+
+  private ScreeningDecisionResponse ask(RecipientAddressScreeningRequest request) {
+    ScreeningDecisionResponse answer;
+    try {
+      answer = complianceServiceClient.screenRecipientAddress(request);
+    } catch (ComplianceServiceException e) {
+      throw ComplianceServiceFailures.translate(e);
+    }
+    if (answer == null) {
+      throw DependencyUnavailableException.unusableAnswer(SERVICE, "no answer, or one without its Exchange", null);
+    }
+    return answer;
+  }
+
+  private static ScreeningDecision decisionOf(ScreeningDecisionResponse answer) {
     if (answer.decision() == null) {
       throw DependencyUnavailableException.unusableAnswer(SERVICE, "an answer without a decision", null);
     }

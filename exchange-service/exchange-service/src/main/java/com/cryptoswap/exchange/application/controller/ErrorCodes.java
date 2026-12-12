@@ -57,6 +57,7 @@ public final class ErrorCodes {
   public static final String WRITE_OFF_NOT_FOUND = code(46);
   public static final String WRITE_OFF_ACTION_NOT_OFFERED = code(47);
   public static final String REFUND_ADDRESS_REFUSED = code(48);
+  public static final String RETURN_DESTINATION_REFUSED = code(49);
   public static final String INTERNAL_ERROR = code(500);
 
   static String code(int number) {

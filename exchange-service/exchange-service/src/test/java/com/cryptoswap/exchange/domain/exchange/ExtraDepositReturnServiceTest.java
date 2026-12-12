@@ -12,16 +12,23 @@ import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotActionableException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidAddressException;
+import com.cryptoswap.exchange.domain.exceptions.ReturnDestinationRefusedException;
 import com.cryptoswap.exchange.domain.exchange.model.core.AddressVerdict;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrderKind;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningReferences;
+import com.cryptoswap.exchange.domain.operatoraction.OperatorActionCommandHandler;
+import com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorActionSubject;
+import com.cryptoswap.exchange.domain.operatoraction.model.core.SubjectType;
 import com.cryptoswap.exchange.domain.unassigneddeposit.NetworkFeeProvider;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
@@ -29,6 +36,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -46,14 +55,18 @@ class ExtraDepositReturnServiceTest {
   @Mock
   private NetworkFeeProvider networkFees;
   @Mock
+  private AddressScreening addressScreening;
+  @Mock
   private ExchangeOperatorCommandHandler commandHandler;
+  @Mock
+  private OperatorActionCommandHandler actionCommandHandler;
 
   private ExtraDepositReturnService service;
 
   @BeforeEach
   void createService() {
-    service = new ExtraDepositReturnService(exchanges, addressValidator, networkFees, commandHandler,
-      SOME_ACTION_CLOCK);
+    service = new ExtraDepositReturnService(exchanges, addressValidator, networkFees, addressScreening,
+      commandHandler, actionCommandHandler, SOME_ACTION_CLOCK);
   }
 
   private static UUID depositIdOf(Exchange exchange) {
@@ -72,6 +85,8 @@ class ExtraDepositReturnServiceTest {
     var depositId = depositIdOf(posted);
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posted));
     given(addressValidator.validate(Asset.ETH, DESTINATION)).willReturn(AddressVerdict.VALID);
+    given(addressScreening.screen(referenceOf(depositId), SOME_EXCHANGE_ID, Asset.ETH, DESTINATION))
+      .willReturn(ScreeningDecision.PROCEED);
     given(networkFees.estimate(Asset.ETH)).willReturn(cryptoAmount("0.001", Asset.ETH));
     given(commandHandler.orderExtraDeposit(SOME_EXCHANGE_ID, depositId, returnOrder(), ALICE_USER))
       .willReturn(posted);
@@ -97,6 +112,7 @@ class ExtraDepositReturnServiceTest {
     // then
     assertThat(actual).isEqualTo(ordered);
     then(addressValidator).shouldHaveNoInteractions();
+    then(addressScreening).shouldHaveNoInteractions();
     then(networkFees).shouldHaveNoInteractions();
     then(commandHandler).shouldHaveNoInteractions();
   }
@@ -127,5 +143,33 @@ class ExtraDepositReturnServiceTest {
       .isInstanceOf(InvalidAddressException.class);
     then(networkFees).shouldHaveNoInteractions();
     then(commandHandler).shouldHaveNoInteractions();
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = ScreeningDecision.class, names = {"HOLD", "REFUSE"})
+  void shouldRefuseADestinationScreeningDoesNotClearAndRecordTheRefusal(ScreeningDecision decision) {
+    // given
+    var posted = withPostedExtraDeposit(createdExchange());
+    var depositId = depositIdOf(posted);
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posted));
+    given(addressValidator.validate(Asset.ETH, DESTINATION)).willReturn(AddressVerdict.VALID);
+    given(addressScreening.screen(referenceOf(depositId), SOME_EXCHANGE_ID, Asset.ETH, DESTINATION))
+      .willReturn(decision);
+
+    // when
+    var thrown = catchThrowable(() -> service.orderReturn(SOME_EXCHANGE_ID, depositId, KEY, DESTINATION, REASON,
+      ALICE_USER));
+
+    // then
+    assertThat(thrown).isInstanceOf(ReturnDestinationRefusedException.class)
+      .hasMessage("The return destination cannot be used; give another address or contact support");
+    then(actionCommandHandler).should().recordReturnRefused(ALICE_USER,
+      new OperatorActionSubject(SubjectType.EXCHANGE, SOME_EXCHANGE_ID.toString()), REASON);
+    then(networkFees).shouldHaveNoInteractions();
+    then(commandHandler).shouldHaveNoInteractions();
+  }
+
+  private static String referenceOf(UUID depositId) {
+    return ScreeningReferences.extraDepositReturn(SOME_EXCHANGE_ID, depositId, KEY, DESTINATION);
   }
 }

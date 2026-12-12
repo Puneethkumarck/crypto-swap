@@ -16,6 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.custody.api.model.AddressRefusalReason;
 import com.cryptoswap.custody.api.model.AddressValidationResponse;
 import com.cryptoswap.custody.api.model.AssetCode;
@@ -47,6 +48,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -153,6 +155,44 @@ class ExtraDepositControllerIntegrationTest extends RestControllerAbstractTest {
     assertThat(codeOf(result)).isEqualTo(List.of(HttpStatus.CONFLICT.value(), ErrorCodes.EXTRA_DEPOSIT_NOT_ACTIONABLE));
     assertThat(signals(confirming)).isZero();
     assertThat(actionsOn(confirming)).isEmpty();
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = Decision.class, names = {"HOLD", "REFUSE"})
+  void shouldRefuseADestinationScreeningDoesNotClearAndRecordTheRefusal(Decision decision) throws Exception {
+    // given
+    var posted = exchanges.save(withPostedExtraDeposit(uniquePostedExchange()));
+    validAddress(decision);
+
+    // when
+    var result = sendReturn(posted, "extra-return-screened", DESTINATION);
+
+    // then
+    assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.BAD_REQUEST.value());
+    assertThat(responseReader.read(result, ApiError.class)).extracting(ApiError::code, ApiError::message)
+      .containsExactly(ErrorCodes.RETURN_DESTINATION_REFUSED,
+        "The return destination cannot be used; give another address or contact support");
+    assertThat(recordOf(posted).pendingOrder()).isEmpty();
+    assertThat(signals(posted)).isZero();
+    assertThat(actionsOn(posted)).singleElement().usingRecursiveComparison().ignoringFields("id", "actedAt")
+      .isEqualTo(new OperatorActionResponse(null, ALICE, OperatorActionType.RETURN_DESTINATION_REFUSED,
+        SubjectType.EXCHANGE, posted.publicId().toString(), REASON, Instant.EPOCH));
+  }
+
+  @Test
+  void shouldAnswerUnavailableAndRecordNothingWhenComplianceServiceFails() throws Exception {
+    // given
+    var posted = exchanges.save(withPostedExtraDeposit(uniquePostedExchange()));
+    custodyService.stubValidation(new AddressValidationResponse(AssetCode.ETH, DESTINATION, true, null, null));
+    complianceService.stubScreeningFailureForAnyExchange(503);
+
+    // when
+    var result = sendReturn(posted, "extra-return-unscreened", DESTINATION);
+
+    // then
+    assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
+    assertThat(recordOf(posted).pendingOrder()).isEmpty();
+    assertThat(actionsOn(posted)).isEmpty();
   }
 
   @Test
@@ -397,7 +437,13 @@ class ExtraDepositControllerIntegrationTest extends RestControllerAbstractTest {
   }
 
   private void validAddress() {
+    validAddress(Decision.PROCEED);
+  }
+
+  private void validAddress(Decision screening) {
     custodyService.stubValidation(new AddressValidationResponse(AssetCode.ETH, DESTINATION, true, null, null));
+    complianceService.stubScreeningForAnyExchange(com.cryptoswap.compliance.api.model.Asset.ETH, DESTINATION,
+      screening);
   }
 
   private static UUID depositIdOf(Exchange exchange) {

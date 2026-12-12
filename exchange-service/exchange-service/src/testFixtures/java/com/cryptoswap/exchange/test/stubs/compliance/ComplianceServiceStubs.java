@@ -61,6 +61,10 @@ public class ComplianceServiceStubs {
     screening.respondsForAnyExchange(asset, address, decision);
   }
 
+  public void stubScreeningForAnyUnassignedDeposit(Asset asset, String address, Decision decision) {
+    screening.respondsForAnyUnassignedDeposit(asset, address, decision);
+  }
+
   public void stubScreeningForAnyExchangeLate(Asset asset, String address, Decision decision, Duration delay) {
     screening.respondsForAnyExchange(asset, address, decision, delay);
   }

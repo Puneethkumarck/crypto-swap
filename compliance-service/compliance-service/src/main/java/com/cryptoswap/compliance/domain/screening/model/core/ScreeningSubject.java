@@ -4,7 +4,6 @@ import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-/** What an address screening is for: an Exchange, or an unassigned deposit, which has none. */
 public record ScreeningSubject(@Nullable UUID exchangeId, @Nullable UUID unassignedDepositId) {
 
   public ScreeningSubject {

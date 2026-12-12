@@ -24,6 +24,7 @@ import com.cryptoswap.custody.api.model.CustodyTopics;
 import com.cryptoswap.custody.api.model.DepositDroppedNotification;
 import com.cryptoswap.custody.api.model.NetworkFeeResponse;
 import com.cryptoswap.custody.api.model.TransferOutcome;
+import com.cryptoswap.exchange.api.model.ApiError;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.ExchangeTopics;
@@ -131,6 +132,8 @@ class ExtraDepositBusinessTest extends BusinessTest {
     await().atMost(PATIENCE).until(() -> Instant.now().isAfter(pastTheCooldown));
     assertThat(releaseTopic.readFor(keyedBy(created), Duration.ofSeconds(3))).isEmpty();
     custodyService.stubValidation(new AddressValidationResponse(AssetCode.ETH, RETURN_ADDRESS, true, null, null));
+    complianceService.stubScreeningForAnyExchange(com.cryptoswap.compliance.api.model.Asset.ETH, RETURN_ADDRESS,
+      Decision.PROCEED);
     custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.ETH, AssetCode.ETH, new BigDecimal("0.001")));
 
     // when
@@ -146,6 +149,31 @@ class ExtraDepositBusinessTest extends BusinessTest {
     var read = exchangeServiceClient.exchange(created.exchangeId());
     assertThat(read.status()).isEqualTo(ExchangeStatus.EXPIRED);
     assertThat(read.ownStatus()).isNull();
+  }
+
+  @Test
+  void shouldRefuseAReturnToADestinationScreeningRefusesAndKeepTheDeposit() throws Exception {
+    // given
+    givenEveryCheckPasses();
+    var created = expired();
+    var transferId = "transfer-extra-" + UUID.randomUUID();
+    helper.publishDeposit(depositOf(created, transferId, AssetCode.ETH, "0.2", 30));
+    helper.publishPosted(extra.posting(created, referenceOf(created, transferId, "DEPOSIT:1")));
+    await().atMost(PATIENCE).until(() -> exchangeServiceClient.exchange(created.exchangeId()),
+      read -> read.status() == ExchangeStatus.VERIFYING && read.verifyingReason() == VerifyingReason.IRREGULAR_DEPOSIT);
+    custodyService.stubValidation(new AddressValidationResponse(AssetCode.ETH, RETURN_ADDRESS, true, null, null));
+    complianceService.stubScreeningForAnyExchange(com.cryptoswap.compliance.api.model.Asset.ETH, RETURN_ADDRESS,
+      Decision.REFUSE);
+    var before = ops(created).extraDeposits().getFirst();
+
+    // when
+    var refused = sendReturn(created, RETURN_ADDRESS);
+
+    // then
+    assertThat(refused.statusCode()).as(refused.body()).isEqualTo(400);
+    assertThat(objectMapper.readValue(refused.body(), ApiError.class).code()).isEqualTo("CSW-EXC-0049");
+    assertThat(ops(created).extraDeposits().getFirst()).usingRecursiveComparison().isEqualTo(before);
+    assertThat(exchangeServiceClient.exchange(created.exchangeId()).status()).isEqualTo(ExchangeStatus.VERIFYING);
   }
 
   @Test
@@ -189,6 +217,8 @@ class ExtraDepositBusinessTest extends BusinessTest {
       read -> read.status() == ExchangeStatus.VERIFYING && read.ownStatus() == ExchangeStatus.FINISHED);
     custodyService.stubValidation(new AddressValidationResponse(AssetCode.BTC, BTC_RETURN_ADDRESS, true, null,
       null));
+    complianceService.stubScreeningForAnyExchange(com.cryptoswap.compliance.api.model.Asset.BTC, BTC_RETURN_ADDRESS,
+      Decision.PROCEED);
     custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.0001")));
     orderReturn(created, BTC_RETURN_ADDRESS);
     var request = extra.transferRequest(created, referenceOf(created, transferId, "RETURN:1"));
@@ -247,6 +277,8 @@ class ExtraDepositBusinessTest extends BusinessTest {
     await().atMost(PATIENCE).until(() -> ops(created).extraDeposits().getFirst().status(),
       status -> status == ExtraDepositStatus.DEPOSIT_POSTING_COMPLETED);
     custodyService.stubValidation(new AddressValidationResponse(AssetCode.ETH, RETURN_ADDRESS, true, null, null));
+    complianceService.stubScreeningForAnyExchange(com.cryptoswap.compliance.api.model.Asset.ETH, RETURN_ADDRESS,
+      Decision.PROCEED);
     custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.ETH, AssetCode.ETH, new BigDecimal("0.001")));
     orderReturn(created);
     var request = extra.transferRequest(created, referenceOf(created, transferId, "RETURN:1"));
@@ -396,10 +428,16 @@ class ExtraDepositBusinessTest extends BusinessTest {
 
   private void orderReturn(ExchangeResponse created, String destination) throws IOException,
     InterruptedException {
+    var response = sendReturn(created, destination);
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+  }
+
+  private HttpResponse<String> sendReturn(ExchangeResponse created, String destination) throws IOException,
+    InterruptedException {
     var depositId = ops(created).extraDeposits().getFirst().extraDepositId();
     var path = OpsRoutes.RETURN_EXTRA_DEPOSIT.replace("{exchangeId}", created.exchangeId().toString())
       .replace("{depositId}", depositId.toString());
-    var response = http.send(HttpRequest.newBuilder(URI.create(serviceUrl + path))
+    return http.send(HttpRequest.newBuilder(URI.create(serviceUrl + path))
       .header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY))
       .header(OpsRoutes.IDEMPOTENCY_KEY_HEADER, depositId.toString())
       .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
@@ -407,7 +445,6 @@ class ExtraDepositBusinessTest extends BusinessTest {
       .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(
         new ExtraDepositReturnRequest(destination, REASON))))
       .build(), HttpResponse.BodyHandlers.ofString());
-    assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
   }
 
   private void close(ExchangeResponse created) throws IOException, InterruptedException {
