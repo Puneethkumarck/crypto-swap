@@ -61,11 +61,14 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.expiredExch
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.SOME_COOLDOWN_REFUND_FEE;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownRefundScreeningReference;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownScreeningReference;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.refundScreened;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.sameAssetSeen;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withClosedConfirmingExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withConfirmingExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withPostedExtraDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withRefundScreeningCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withRefundedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withReopenedExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withReopenedExtraDepositPosted;
@@ -5072,6 +5075,53 @@ class ExchangeCommandHandlerTest {
       then(exchanges).should().save(refunding);
       then(eventPublisher).should().publish(any(AddressScreeningRequested.class));
       then(eventPublisher).should(never()).publish(any(ExtraDepositReturnRequested.class));
+    }
+
+    @Test
+    void shouldRequestTheRefundOnceWhenTheProceedForTheRefundAddressIsAppliedTwice() {
+      // given
+      var screening = withRefundScreeningCooldownDeposit(finishedCoolingExchange());
+      var fee = RefundFeeQuote.of(SOME_COOLDOWN_REFUND_FEE);
+      var refunding = refundScreened(screening, ScreeningDecision.PROCEED, fee);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screening), Optional.of(refunding));
+      given(exchanges.save(refunding)).willReturn(refunding);
+      var reference = cooldownRefundScreeningReference(screening, 1);
+
+      // when
+      handlerAt(SOME_COOLDOWN_START_CLOCK).applyExtraDepositScreening(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference,
+        ScreeningDecision.PROCEED, fee);
+      handlerAt(SOME_COOLDOWN_START_CLOCK).applyExtraDepositScreening(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference,
+        ScreeningDecision.PROCEED, fee);
+
+      // then
+      assertThat(refunding.requireExtraDeposit(EXTRA_TRANSFER_ID).getCurrentState())
+        .isEqualTo(ExtraDeposit.Status.RETURN_TRIGGERED);
+      then(exchanges).should().save(refunding);
+      then(eventPublisher).should().publish(any(ExtraDepositReturnRequested.class));
+    }
+
+    @Test
+    void shouldStopTheRefundOnceAndReportItAtErrorWhenTheRefundAddressIsRefusedTwice(CapturedOutput output) {
+      // given
+      var screening = withRefundScreeningCooldownDeposit(finishedCoolingExchange());
+      var stopped = refundScreened(screening, ScreeningDecision.REFUSE, RefundFeeQuote.NOT_READ);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screening), Optional.of(stopped));
+      given(exchanges.save(stopped)).willReturn(stopped);
+      var reference = cooldownRefundScreeningReference(screening, 1);
+
+      // when
+      handlerAt(SOME_COOLDOWN_START_CLOCK).applyExtraDepositScreening(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference,
+        ScreeningDecision.REFUSE, RefundFeeQuote.NOT_READ);
+      handlerAt(SOME_COOLDOWN_START_CLOCK).applyExtraDepositScreening(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference,
+        ScreeningDecision.REFUSE, RefundFeeQuote.NOT_READ);
+
+      // then
+      assertThat(stopped.requireExtraDeposit(EXTRA_TRANSFER_ID).getCurrentState())
+        .isEqualTo(ExtraDeposit.Status.REFUND_SCREENING_FAILED);
+      then(exchanges).should().save(stopped);
+      then(eventPublisher).should(never()).publish(any(ExtraDepositReturnRequested.class));
+      then(eventPublisher).should(never()).publish(any(AddressScreeningRequested.class));
+      assertThat(output).containsOnlyOnce("ERROR").contains("Screening holds or refuses the Refund Address");
     }
 
     @Test

@@ -5,6 +5,7 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CON
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_TIME;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
@@ -2205,6 +2206,252 @@ class ExtraDepositTest {
       assertThat(actual).isEmpty();
       assertThat(posted.keepsTheAddress()).isFalse();
       assertThat(posted.isReturnable()).isTrue();
+    }
+
+    @Test
+    void shouldScreenTheRefundAddressBeforeRefundingAScreenedDeposit() {
+      // given
+      var screened = screened(cryptoAmount("0.3", Asset.BTC));
+
+      // when
+      var actual = run(screened, screened.dueSteps(SOME_REFUND_ADDRESS, SOME_DEPOSIT_CLOCK)).getLast();
+
+      // then
+      assertThat(actual.deposit().getCurrentState()).isEqualTo(ExtraDeposit.Status.REFUND_SCREENING_TRIGGERED);
+      assertThat(actual.deposit().awaitedReference()).contains(REFUND_SCREENING_1);
+      assertThat(actual.deposit().depositReturn()).isNull();
+      assertThat(actual.event()).isEqualTo(new AddressScreeningRequested(SOME_EXCHANGE_ID, REFUND_SCREENING_1,
+        Asset.BTC, SOME_REFUND_ADDRESS));
+    }
+
+    @Test
+    void shouldScreenTheRefundAddressBeforeRefundingADecidedDeposit() {
+      // given
+      var held = held(cryptoAmount("0.3", Asset.BTC));
+      var decided = reviewed(held, review(CooldownReviewAction.Kind.REFUND, false)).getLast().deposit();
+
+      // when
+      var actual = run(decided, decided.dueSteps(SOME_REFUND_ADDRESS, SOME_DEPOSIT_CLOCK)).getLast();
+
+      // then
+      assertThat(decided.getCurrentState()).isEqualTo(ExtraDeposit.Status.REFUND_DECIDED);
+      assertThat(actual.deposit().getCurrentState()).isEqualTo(ExtraDeposit.Status.REFUND_SCREENING_TRIGGERED);
+      assertThat(actual.event()).isEqualTo(new AddressScreeningRequested(SOME_EXCHANGE_ID, REFUND_SCREENING_1,
+        Asset.BTC, SOME_REFUND_ADDRESS));
+    }
+
+    @Test
+    void shouldWaitForAnAddressAndScreenItOnceItArrives() {
+      // given
+      var screened = screened(cryptoAmount("0.3", Asset.BTC));
+      var missing = last(screened, screened.dueSteps(null, SOME_DEPOSIT_CLOCK));
+
+      // when
+      var actual = run(missing, missing.dueSteps(SOME_REFUND_ADDRESS, SOME_DEPOSIT_CLOCK)).getLast();
+
+      // then
+      assertThat(missing.getCurrentState()).isEqualTo(ExtraDeposit.Status.REFUND_ADDRESS_MISSING);
+      assertThat(actual.deposit().getCurrentState()).isEqualTo(ExtraDeposit.Status.REFUND_SCREENING_TRIGGERED);
+      assertThat(actual.event()).isEqualTo(new AddressScreeningRequested(SOME_EXCHANGE_ID, REFUND_SCREENING_1,
+        Asset.BTC, SOME_REFUND_ADDRESS));
+    }
+
+    @Test
+    void shouldScreenAgainUnderTheNextNumberWhenAnotherAddressIsOnFile() {
+      // given
+      var asked = refundScreening(cryptoAmount("0.3", Asset.BTC));
+
+      // when
+      var actual = run(asked, asked.dueSteps(OTHER_REFUND_ADDRESS, SOME_DEPOSIT_CLOCK)).getLast();
+
+      // then
+      assertThat(actual.deposit().awaitedReference()).contains(PREFIX + ":ADDRESS:2");
+      assertThat(actual.event()).isEqualTo(new AddressScreeningRequested(SOME_EXCHANGE_ID, PREFIX + ":ADDRESS:2",
+        Asset.BTC, OTHER_REFUND_ADDRESS));
+    }
+
+    @Test
+    void shouldNotScreenTheSameAddressTwice() {
+      // given
+      var asked = refundScreening(cryptoAmount("0.3", Asset.BTC));
+
+      // when
+      var actual = asked.dueSteps(SOME_REFUND_ADDRESS, SOME_DEPOSIT_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldRefundOnceTheRefundAddressIsScreened() {
+      // given
+      var asked = refundScreening(cryptoAmount("0.3", Asset.BTC));
+
+      // when
+      var actual = run(asked, asked.screenedSteps(REFUND_SCREENING_1, ScreeningDecision.PROCEED,
+        SOME_REFUND_ADDRESS, RefundFeeQuote.of(cryptoAmount("0.0001", Asset.BTC)), SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual).extracting(change -> change.deposit().getCurrentState())
+        .containsExactly(ExtraDeposit.Status.REFUND_SCREENING_COMPLETED, ExtraDeposit.Status.RETURN_TRIGGERED);
+      var refund = Objects.requireNonNull(actual.getLast().deposit().depositReturn());
+      assertThat(refund.destinationAddress()).isEqualTo(SOME_REFUND_ADDRESS);
+      assertThat(refund.amount()).isEqualTo(cryptoAmount("0.2999", Asset.BTC));
+      assertThat(actual.getLast().deposit().refundScreening()).extracting(RefundScreening::decision)
+        .isEqualTo(ScreeningDecision.PROCEED);
+    }
+
+    @Test
+    void shouldStopWithoutARefundWhenNoFeeBelowTheAmountIsKnown() {
+      // given
+      var asked = refundScreening(cryptoAmount("0.3", Asset.BTC));
+
+      // when
+      var actual = refundScreened(asked, ScreeningDecision.PROCEED, RefundFeeQuote.REFUSED);
+
+      // then
+      assertThat(actual.getCurrentState()).isEqualTo(ExtraDeposit.Status.REFUND_UNAVAILABLE);
+      assertThat(actual.depositReturn()).isNull();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ScreeningDecision.class, names = {"HOLD", "REFUSE"})
+    void shouldStopForAnOperatorWithNothingSentOnAnyOtherDecision(ScreeningDecision decision) {
+      // given
+      var asked = refundScreening(cryptoAmount("0.3", Asset.BTC));
+
+      // when
+      var actual = run(asked, asked.screenedSteps(REFUND_SCREENING_1, decision, SOME_REFUND_ADDRESS,
+        RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK)).getLast();
+
+      // then
+      assertThat(actual.deposit().getCurrentState()).isEqualTo(ExtraDeposit.Status.REFUND_SCREENING_FAILED);
+      assertThat(actual.event()).isNull();
+      assertThat(actual.deposit().depositReturn()).isNull();
+      assertThat(actual.deposit().offersRetry()).isTrue();
+      assertThat(actual.deposit().refundScreeningStopped()).isTrue();
+    }
+
+    @Test
+    void shouldIgnoreADecisionForAnotherAddressThanTheOneScreened() {
+      // given
+      var asked = refundScreening(cryptoAmount("0.3", Asset.BTC));
+
+      // when
+      var actual = asked.screenedSteps(REFUND_SCREENING_1, ScreeningDecision.PROCEED, OTHER_REFUND_ADDRESS,
+        RefundFeeQuote.of(cryptoAmount("0.0001", Asset.BTC)), SOME_DEPOSIT_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+      assertThat(asked.needsRefundFeeOn(REFUND_SCREENING_1, ScreeningDecision.PROCEED, OTHER_REFUND_ADDRESS))
+        .isFalse();
+    }
+
+    @Test
+    void shouldIgnoreTheDecisionOfAnEarlierScreening() {
+      // given
+      var asked = refundScreening(cryptoAmount("0.3", Asset.BTC));
+      var again = last(asked, asked.dueSteps(OTHER_REFUND_ADDRESS, SOME_DEPOSIT_CLOCK));
+
+      // when
+      var actual = again.screenedSteps(REFUND_SCREENING_1, ScreeningDecision.PROCEED, OTHER_REFUND_ADDRESS,
+        RefundFeeQuote.of(cryptoAmount("0.0001", Asset.BTC)), SOME_DEPOSIT_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldScreenAgainUnderTheNextNumberOnARetryOfAStoppedRefund() {
+      // given
+      var asked = refundScreening(cryptoAmount("0.3", Asset.BTC));
+      var refused = refundScreened(asked, ScreeningDecision.REFUSE, RefundFeeQuote.NOT_READ);
+      var ordered = refused.ordered(retryOrder(), false);
+
+      // when
+      var actual = run(ordered, ordered.dueSteps(SOME_REFUND_ADDRESS, SOME_DEPOSIT_CLOCK)).getLast();
+
+      // then
+      assertThat(actual.deposit().getCurrentState()).isEqualTo(ExtraDeposit.Status.REFUND_SCREENING_TRIGGERED);
+      assertThat(actual.event()).isEqualTo(new AddressScreeningRequested(SOME_EXCHANGE_ID, PREFIX + ":ADDRESS:2",
+        Asset.BTC, SOME_REFUND_ADDRESS));
+    }
+
+    @Test
+    void shouldScreenAnotherAddressGivenForAStoppedRefund() {
+      // given
+      var asked = refundScreening(cryptoAmount("0.3", Asset.BTC));
+      var refused = refundScreened(asked, ScreeningDecision.REFUSE, RefundFeeQuote.NOT_READ);
+
+      // when
+      var actual = run(refused, refused.dueSteps(OTHER_REFUND_ADDRESS, SOME_DEPOSIT_CLOCK)).getLast();
+
+      // then
+      assertThat(actual.event()).isEqualTo(new AddressScreeningRequested(SOME_EXCHANGE_ID, PREFIX + ":ADDRESS:2",
+        Asset.BTC, OTHER_REFUND_ADDRESS));
+    }
+
+    @Test
+    void shouldOfferARetryOfTheRefundScreeningOnlyOnceItTimedOut() {
+      // given
+      var asked = refundScreening(cryptoAmount("0.3", Asset.BTC));
+      var delayed = asked.timedOut(REFUND_SCREENING_1).deposit();
+      var ordered = delayed.ordered(retryOrder(), false);
+
+      // when
+      var actual = run(ordered, ordered.dueSteps(SOME_REFUND_ADDRESS, SOME_DEPOSIT_CLOCK)).getLast();
+
+      // then
+      assertThat(asked.offersRetry()).isFalse();
+      assertThat(delayed.offersRetry()).isTrue();
+      assertThat(actual.deposit().awaitedReference()).contains(PREFIX + ":ADDRESS:2");
+      assertThat(actual.deposit().delayed()).isFalse();
+    }
+
+    @Test
+    void shouldApplyALateDecisionToADelayedRefundScreening() {
+      // given
+      var delayed = refundScreening(cryptoAmount("0.3", Asset.BTC)).timedOut(REFUND_SCREENING_1).deposit();
+
+      // when
+      var actual = refundScreened(delayed, ScreeningDecision.PROCEED,
+        RefundFeeQuote.of(cryptoAmount("0.0001", Asset.BTC)));
+
+      // then
+      assertThat(actual.getCurrentState()).isEqualTo(ExtraDeposit.Status.RETURN_TRIGGERED);
+    }
+
+    @Test
+    void shouldRefuseAReturnOrACloseDuringTheRefundScreening() {
+      // given
+      var asked = refundScreening(cryptoAmount("0.3", Asset.BTC));
+      var refused = refundScreened(asked, ScreeningDecision.REFUSE, RefundFeeQuote.NOT_READ);
+
+      // when / then
+      for (var deposit : List.of(asked, refused)) {
+        assertThatThrownBy(() -> deposit.ordered(returnOrder(null), false))
+          .isInstanceOf(ExtraDepositNotActionableException.class);
+        assertThatThrownBy(() -> deposit.ordered(closeOrder(), true))
+          .isInstanceOf(ExtraDepositNotActionableException.class);
+      }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ScreeningDecision.class, names = {"PROCEED", "REFUSE"})
+    void shouldReverseThePostingOfADepositDroppedDuringTheRefundScreening(ScreeningDecision decision) {
+      // given
+      var asked = refundScreening(cryptoAmount("0.3", Asset.BTC));
+      var stage = decision == ScreeningDecision.PROCEED
+        ? asked
+        : refundScreened(asked, decision, RefundFeeQuote.NOT_READ);
+      var dropped = last(stage, stage.droppedSteps(SOME_DEPOSIT_CLOCK));
+
+      // when
+      var actual = run(dropped, dropped.dueSteps(SOME_REFUND_ADDRESS, SOME_DEPOSIT_CLOCK)).getLast();
+
+      // then
+      assertThat(actual.deposit().getCurrentState()).isEqualTo(ExtraDeposit.Status.DROP_POSTING_TRIGGERED);
+      assertThat(actual.event()).extracting("reference").isEqualTo(PREFIX + ":DROPPED:1");
     }
 
     @Test

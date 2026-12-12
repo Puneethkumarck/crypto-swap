@@ -16,6 +16,7 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFE
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmingExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
@@ -686,6 +687,62 @@ class ExchangeExtraDepositTest {
         new PostingTimeout(Duration.ofMinutes(5)), new RefundTimeout(Duration.ofHours(2)),
         new ScreeningTimeout(Duration.ofMinutes(30)), SOME_HOLDING_MOVE_DELAY))
         .isEqualTo(ExtraDepositStep.waitingFor(new ResultWait(prefix + ":SCREENING:1", Duration.ofMinutes(30))));
+    }
+
+    private static Exchange refundScreeningStopped(Exchange exchange) {
+      var asked = due(screened(exchange, ScreeningDecision.PROCEED), SOME_COOLDOWN_START_CLOCK);
+      return last(asked, asked.extraDepositScreenedSteps(EXTRA_TRANSFER_ID, awaited(asked), ScreeningDecision.REFUSE,
+        RefundFeeQuote.NOT_READ, SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_START_CLOCK));
+    }
+
+    @Test
+    void shouldLetAnotherRefundAddressBeSetOnlyOnceTheRefundScreeningStopped() {
+      // given
+      var asked = due(screened(finishedCoolingExchange(), ScreeningDecision.PROCEED), SOME_COOLDOWN_START_CLOCK);
+
+      // when
+      var actual = refundScreeningStopped(finishedCoolingExchange());
+
+      // then
+      assertThat(asked.refundAddressSettable()).isFalse();
+      assertThat(record(actual).getCurrentState()).isEqualTo(ExtraDeposit.Status.REFUND_SCREENING_FAILED);
+      assertThat(actual.refundAddressSettable()).isTrue();
+      assertThat(actual.awaitsRefundAddress()).isFalse();
+    }
+
+    @Test
+    void shouldTellARecordInTheRefundScreeningOfAnotherAddress() {
+      // given
+      var stopped = refundScreeningStopped(finishedCoolingExchange());
+      var asked = due(screened(finishedCoolingExchange(), ScreeningDecision.PROCEED), SOME_COOLDOWN_START_CLOCK);
+
+      // when
+      var actual = List.of(stopped, asked).stream()
+        .map(
+          each -> each.extraDepositsToldOfRefundAddress(each.toBuilder().refundAddress(OTHER_REFUND_ADDRESS).build()))
+        .toList();
+
+      // then
+      assertThat(actual).allSatisfy(told -> assertThat(told)
+        .containsExactly(new ExtraDepositChanged(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID)));
+      assertThat(stopped.extraDepositsToldOfRefundAddress(stopped)).isEmpty();
+    }
+
+    @Test
+    void shouldScreenTheOperatorsAddressForAStoppedRefund() {
+      // given
+      var stopped = refundScreeningStopped(finishedCoolingExchange()).toBuilder()
+        .refundAddress(OTHER_REFUND_ADDRESS).build();
+
+      // when
+      var actual = run(stopped, stopped.extraDepositDueSteps(EXTRA_TRANSFER_ID, SOME_ADDRESS_COOLDOWN,
+        SOME_COOLDOWN_START_CLOCK));
+
+      // then
+      assertThat(actual.stream().map(ExchangeChangeResult::event).filter(Objects::nonNull).toList())
+        .containsExactly(new AddressScreeningRequested(SOME_EXCHANGE_ID,
+          awaited(actual.getLast().exchange()), Asset.BTC, OTHER_REFUND_ADDRESS));
+      assertThat(awaited(actual.getLast().exchange())).endsWith(":ADDRESS:2");
     }
 
     @Test
