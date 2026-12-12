@@ -653,6 +653,91 @@ class ExchangeWorkflowHistoryRecorder {
   }
 
   @Test
+  void shouldRecordAReturnScreenedThenSent() throws IOException {
+    // given
+    var screeningReference = refundScreeningReference(EXCHANGE_ID, 1);
+    var returnReference = EXCHANGE_ID + ":VENUE_RETURN_TRIGGERED";
+    var returnPosting = EXCHANGE_ID + ":VENUE_RETURN_POSTING_TRIGGERED";
+    var returned = new PayoutSignal(returnReference, PayoutOutcome.COMPLETED, Asset.BTC, new BigDecimal("0.5"),
+      "b6ae22b3aa844210a7041aee7589627c", SOME_SWEEP_HASH, new BigDecimal("0.00002"), null);
+    orderTheReturnOnAFailedOrder();
+    given(refundScreening.requestVenueReturnScreening(EXCHANGE_ID)).willReturn(RefundScreeningStart.screening(
+      new ResultWait(screeningReference, Duration.ofMinutes(30))));
+    given(refundScreening.applyRefundScreening(EXCHANGE_ID, screeningReference, ScreeningDecision.PROCEED))
+      .willReturn(RefundScreeningEnd.refundRequested(new ResultWait(returnReference, Duration.ofHours(2))));
+    given(returns.applyVenueReturn(EXCHANGE_ID, returned)).willReturn(PayoutOutcome.COMPLETED);
+    given(returns.requestVenueReturnPosting(EXCHANGE_ID)).willReturn(new ResultWait(returnPosting,
+      POSTING_TIMEOUT));
+    start();
+    given(cooldown.startCooldown(EXCHANGE_ID)).willReturn(now());
+    reachAFailedOrder();
+    workflow().recoveryOrdered();
+    await().atMost(PATIENCE)
+      .untilAsserted(() -> then(refundScreening).should().requestVenueReturnScreening(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
+    workflow().addressScreened(new AddressScreeningSignal(screeningReference, ScreeningDecision.PROCEED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(refundScreening).should().applyRefundScreening(EXCHANGE_ID,
+      screeningReference, ScreeningDecision.PROCEED));
+    awaitTheWorkflowAtRest();
+    workflow().payoutSettled(returned);
+    workflow().depositPosted(new PostingSignal(returnPosting, PostingOutcome.POSTED));
+    client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+    // when
+    var history = write("return-screened-then-sent.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
+  void shouldRecordAReturnScreeningRefused() throws IOException {
+    // given
+    var screeningReference = refundScreeningReference(EXCHANGE_ID, 1);
+    orderTheReturnOnAFailedOrder();
+    given(refundScreening.requestVenueReturnScreening(EXCHANGE_ID)).willReturn(RefundScreeningStart.screening(
+      new ResultWait(screeningReference, Duration.ofMinutes(30))));
+    given(refundScreening.applyRefundScreening(EXCHANGE_ID, screeningReference, ScreeningDecision.REFUSE))
+      .willReturn(RefundScreeningEnd.stopped());
+    start();
+    reachAFailedOrder();
+    workflow().recoveryOrdered();
+    await().atMost(PATIENCE)
+      .untilAsserted(() -> then(refundScreening).should().requestVenueReturnScreening(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
+    workflow().addressScreened(new AddressScreeningSignal(screeningReference, ScreeningDecision.REFUSE));
+    await().atMost(PATIENCE).untilAsserted(() -> then(refundScreening).should().applyRefundScreening(EXCHANGE_ID,
+      screeningReference, ScreeningDecision.REFUSE));
+    awaitTheWorkflowAtRest();
+
+    // when
+    var history = write("return-screening-refused.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  private void orderTheReturnOnAFailedOrder() {
+    given(venueOrders.requestVenueOrder(EXCHANGE_ID, 1)).willReturn(new ResultWait(VENUE_ORDER_REFERENCE,
+      Duration.ofMinutes(30)));
+    given(venueOrders.applyVenueOrder(EXCHANGE_ID, 1, ORDER_REFUSED)).willReturn(ConversionStep.STOP);
+    given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.VENUE_ORDER_FAILED)).willReturn(Recovery.returning());
+  }
+
+  private void reachAFailedOrder() {
+    workflow().depositSeen(MAPPER.toSignal(seenDeposit(2)));
+    workflow().depositPosted(new PostingSignal(POSTING_REFERENCE, PostingOutcome.POSTED));
+    workflow().depositScreened(new ScreeningSignal(SCREENING_REFERENCE, ScreeningDecision.PROCEED));
+    workflow().transferSettled(SWEPT);
+    workflow().venueCredited(new CreditSignal(CREDIT_REFERENCE));
+    workflow().depositPosted(new PostingSignal(SWEEP_POSTING_REFERENCE, PostingOutcome.POSTED));
+    workflow().venueOrderSettled(ORDER_REFUSED);
+    await().atMost(PATIENCE)
+      .untilAsserted(() -> then(venueOrders).should().applyVenueOrder(EXCHANGE_ID, 1, ORDER_REFUSED));
+    awaitTheWorkflowAtRest();
+  }
+
+  @Test
   void shouldRecordAnExchangeConvertedThenStopped() throws IOException {
     // given
     given(venueOrders.requestVenueOrder(EXCHANGE_ID, 1)).willReturn(new ResultWait(VENUE_ORDER_REFERENCE,

@@ -14,7 +14,7 @@
 
 - [x] 3.1 Branch `returnFromTheVenue` on `Workflow.getVersion("venue-return-screening", DEFAULT_VERSION, 1)`, share the screening loop between the refund and the return, and restart the return's screening on `RESTART`. Verify with a `WhenScreeningAReturn` group in `ExchangeWorkflowImplTest`: proceed and send, refusal then an operator's address, timeout then a late proceed, a late proceed for an earlier reference, no address then an address, and a failed return retried and screened again.
 - [x] 3.2 Make `screenEveryRefundAddressClear()` cover the return's start, and update every Workflow test that reaches a return. Verify each changed class passes.
-- [ ] 3.3 Record two histories with `recordWorkflowHistories --tests` (return screened and sent; return refused), update the recorder's existing return scenarios only if they no longer record, run `ExchangeWorkflowReplayTest`, and prove each new history covers the step with a deliberate break the replay test catches.
+- [x] 3.3 Record two histories with `recordWorkflowHistories --tests` (return screened and sent; return refused), update the recorder's existing return scenarios only if they no longer record, run `ExchangeWorkflowReplayTest`, and prove each new history covers the step with a deliberate break the replay test catches.
 
 ## 4. End to end and docs
 
