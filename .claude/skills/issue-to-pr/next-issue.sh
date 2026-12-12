@@ -5,6 +5,8 @@
 #   none         nothing is eligible
 # Eligible: open, labelled ready-for-agent, unassigned, not a parent of another issue,
 # no open blocker, and no open pull request on a branch named <type>/<n>-...
+# A parent is the first #<n> in an issue's "## Parent" section; later references there
+# ("Split from #183") are notes, not parents.
 set -euo pipefail
 
 me=$(gh api user --jq .login)
@@ -18,7 +20,7 @@ jq -r --arg me "$me" --argjson branches "$branches_with_open_pr" '
 
   . as $all
   | ([$all[] | select(.state == "open") | .number]) as $open
-  | ([$all[] | section("Parent") | refs[]] | unique) as $parents
+  | ([$all[] | section("Parent") | refs | first // empty] | unique) as $parents
   | [$all[] | select(.state == "open" and any(.labels[]; .name == "ready-for-agent"))] as $ready
   | ([$ready[] | select(any(.assignees[]; .login == $me)) | .number] | min) as $mine
   | if $mine then "resume \($mine)"
