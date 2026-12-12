@@ -1,12 +1,11 @@
 package com.cryptoswap.exchange.domain.exchange;
 
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_TIMEOUT;
-import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnReference;
-import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.returnScreeningExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingClaimedExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_TIMEOUT;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_REFUND_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.ordered;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnReference;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REASON;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REFERENCE;
@@ -20,6 +19,7 @@ import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.SOME
 import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.SOME_REFUND_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refundScreeningExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.retriedAt;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.returnScreeningExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.screenedRefundFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.screenedRefundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screenedExchange;

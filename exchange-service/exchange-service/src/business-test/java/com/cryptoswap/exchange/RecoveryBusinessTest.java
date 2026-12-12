@@ -1,7 +1,5 @@
 package com.cryptoswap.exchange;
 
-import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.addressScreeningRequest;
-import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refundScreeningReference;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.REFUND_ADDRESS_REQUEST;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_REFUND_ADDRESS;
@@ -19,6 +17,8 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_H
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.failedWithdrawal;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutReference;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.addressScreeningRequest;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refundScreeningReference;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.failedOrderResult;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.partFilledOrderResult;

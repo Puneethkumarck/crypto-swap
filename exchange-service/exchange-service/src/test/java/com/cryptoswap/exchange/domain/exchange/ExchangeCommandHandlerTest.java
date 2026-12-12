@@ -1,13 +1,5 @@
 package com.cryptoswap.exchange.domain.exchange;
 
-import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.returnScreeningEntered;
-import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.returnScreeningExchange;
-import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.returnScreeningStoppedExchange;
-import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.screenedReturningExchange;
-import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.screenedReturnFailedExchange;
-import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.screenedReturnTimedOutExchange;
-import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.orderFailedWithoutRefundAddressExchange;
-import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_ORDER;
 import static com.cryptoswap.exchange.test.TestUtils.argThatIsEqualIgnoringTimestampsAnd;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.DRIFTED_RECEIVE;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.OTHER_APPROVAL_KEY;
@@ -121,8 +113,10 @@ import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETRY_
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURNED;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_FEE;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_LEFTOVER;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.holdingMoveFailedWithAddressExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.orderFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.orderFailedWithoutRefundAddressExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.ordered;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.retried;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnAddressMissingExchange;
@@ -174,8 +168,14 @@ import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refu
 import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refundScreeningStoppedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refundScreeningTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.retriedAt;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.returnScreeningEntered;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.returnScreeningExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.returnScreeningStoppedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.screenedRefundFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.screenedRefundingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.screenedReturnFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.screenedReturnTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.screenedReturningExchange;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewRefusedExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewReleasedExchange;

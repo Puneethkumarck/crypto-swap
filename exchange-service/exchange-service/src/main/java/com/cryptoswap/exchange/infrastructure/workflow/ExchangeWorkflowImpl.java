@@ -879,10 +879,6 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     return screenAndSend(exchangeId, reason);
   }
 
-  /**
-   * Screens the Refund Address, then requests the send that follows a proceed: the refund for a reason, or the
-   * return from the Venue when the reason is null.
-   */
   private @Nullable ResultWait screenAndSend(UUID exchangeId, @Nullable RefundReason reason) {
     var addressesHandled = refundAddresses;
     @Nullable
