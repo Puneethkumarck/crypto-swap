@@ -2,7 +2,7 @@
 
 ## 1. The address screening contract
 
-- [ ] 1.1 Add `AddressScreeningRequest` (Exchange ID, reference, Asset, address; trimmed, at most 128) and `AddressScreeningDecision` (Exchange ID, reference, decision) to `compliance-service-api`, with `AddressScreeningFixtures` in its test fixtures. Verify with `AddressScreeningRequestTest` covering valid and invalid requests (an `ArgumentsProvider` fixture).
+- [x] 1.1 Add `AddressScreeningRequest` (Exchange ID, reference, Asset, address; trimmed, at most 128) and `AddressScreeningDecision` (Exchange ID, reference, decision) to `compliance-service-api`, with `AddressScreeningFixtures` in its test fixtures. Verify with `AddressScreeningRequestTest` covering valid and invalid requests (an `ArgumentsProvider` fixture).
 
 ## 2. compliance-service answers address screening requests on Kafka
 
