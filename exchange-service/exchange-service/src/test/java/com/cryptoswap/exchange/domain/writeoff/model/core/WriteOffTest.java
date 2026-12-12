@@ -306,6 +306,19 @@ class WriteOffTest {
     }
 
     @Test
+    void shouldTakeTheSameOrderUnderItsKeyInAnotherCaseAsAReplay() {
+      // given
+      var shouted = new WriteOffOrder(APPROVE_KEY.toUpperCase(java.util.Locale.ROOT), WriteOffAction.APPROVE,
+        APPROVE_REASON, ALICE_USER);
+
+      // when
+      var actual = postedWriteOff().isReplayOf(shouted);
+
+      // then
+      assertThat(actual).isTrue();
+    }
+
+    @Test
     void shouldRefuseAKeyReusedForAnotherAction() {
       // given
       var reused = new WriteOffOrder(APPROVE_KEY, WriteOffAction.REJECT, APPROVE_REASON, ALICE_USER);

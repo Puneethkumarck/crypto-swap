@@ -93,6 +93,7 @@ class PostingRequestBusinessTest extends BusinessTest {
     var request = writeOffPostingRequestedEventBuilder().exchangeId(exchangeId)
       .reference(UUID.randomUUID() + ":WRITE_OFF_POSTING_TRIGGERED")
       .build();
+    var lostBefore = lossesInBtc();
 
     // when
     publish(request);
@@ -104,8 +105,7 @@ class PostingRequestBusinessTest extends BusinessTest {
       PostingOutcome.POSTED, postings.items().getFirst().postingId(), null));
     assertThat(postings.items().getFirst().entries()).containsExactly(
       debit(Account.LOSSES, Asset.BTC, "0.01000000"), credit(Account.CUSTODY, Asset.BTC, "0.01000000"));
-    assertThat(client.findBalances(Account.LOSSES, Asset.BTC)).extracting(balance -> balance.balance())
-      .containsExactly(new BigDecimal("0.01000000"));
+    assertThat(lossesInBtc()).isEqualByComparingTo(lostBefore.add(new BigDecimal("0.01")));
   }
 
   @Test
@@ -297,6 +297,10 @@ class PostingRequestBusinessTest extends BusinessTest {
 
   private BigDecimal owedToUnknownSendersInEth() {
     return client.findBalances(Account.OWED_TO_UNKNOWN_SENDERS, Asset.ETH).getFirst().balance();
+  }
+
+  private BigDecimal lossesInBtc() {
+    return client.findBalances(Account.LOSSES, Asset.BTC).getFirst().balance();
   }
 
   private void publish(PostingRequestedEvent request) {

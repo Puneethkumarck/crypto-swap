@@ -113,6 +113,20 @@ class WriteOffRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
   }
 
   @Test
+  void shouldTellApartOriginsThatDifferOnlyInCase() {
+    // given
+    var lower = writeOffs.save(pendingWriteOff(recordWriteOffBuilder().origin("bc1qabc:DROPPED").build()));
+    var upper = writeOffs.save(pendingWriteOff(recordWriteOffBuilder().origin("bc1qABC:DROPPED").build()));
+
+    // when
+    var actual = java.util.stream.Stream.of("bc1qABC:DROPPED", "bc1qabc:DROPPED")
+      .map(origin -> writeOffs.findByOrigin(origin).orElseThrow().publicId()).toList();
+
+    // then
+    assertThat(actual).containsExactly(upper.publicId(), lower.publicId());
+  }
+
+  @Test
   void shouldRefuseAChangeToAVersionGoneStale() {
     // given
     var saved = writeOffs.save(pendingWriteOff());

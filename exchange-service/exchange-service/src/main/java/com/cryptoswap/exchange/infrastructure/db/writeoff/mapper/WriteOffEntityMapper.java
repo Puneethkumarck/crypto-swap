@@ -18,7 +18,7 @@ import org.mapstruct.Builder;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-@Mapper(builder = @Builder(disableBuilder = true), imports = {CryptoAmount.class, Objects.class})
+@Mapper(builder = @Builder(disableBuilder = true), imports = {CryptoAmount.class, Objects.class, WriteOff.class})
 public interface WriteOffEntityMapper {
 
   @Mapping(target = "status", expression = "java(writeOff.getCurrentState())")
@@ -40,19 +40,13 @@ public interface WriteOffEntityMapper {
   @Mapping(target = "operator", source = "requestedBy")
   WriteOffOrder toOrder(WriteOffOrderEmbeddable row);
 
-  default WriteOffSummary toSummary(WriteOffViewEntity row) {
-    var publicId = Objects.requireNonNull(row.getPublicId(), "publicId");
-    var status = Objects.requireNonNull(row.getStatus(), "status");
-    var amount = new CryptoAmount(Objects.requireNonNull(row.getAmount(), "amount"),
-      Objects.requireNonNull(row.getAsset(), "asset"));
-    var credited = Objects.requireNonNull(row.getCreditedAccount(), "creditedAccount");
-    return new WriteOffSummary(publicId, row.getExchangeId(), row.getDepositAddress(), amount,
-      Objects.requireNonNull(row.getReason(), "reason"), Objects.requireNonNull(row.getOrigin(), "origin"),
-      WriteOff.entriesOf(amount, credited),
-      status, WriteOff.sentReferenceOf(publicId, status, row.getPostingRetries()).orElse(null),
-      Objects.requireNonNull(row.getCreatedAt(), "createdAt"),
-      Objects.requireNonNull(row.getStatusChangedAt(), "statusChangedAt"));
-  }
+  @Mapping(target = "amount", expression = "java(new CryptoAmount(Objects.requireNonNull(row.getAmount()), "
+    + "Objects.requireNonNull(row.getAsset())))")
+  @Mapping(target = "entries", expression = "java(WriteOff.entriesOf(new CryptoAmount(Objects.requireNonNull("
+    + "row.getAmount()), Objects.requireNonNull(row.getAsset())), Objects.requireNonNull(row.getCreditedAccount())))")
+  @Mapping(target = "postingReference", expression = "java(WriteOff.sentReferenceOf(Objects.requireNonNull("
+    + "row.getPublicId()), Objects.requireNonNull(row.getStatus()), row.getPostingRetries()).orElse(null))")
+  WriteOffSummary toSummary(WriteOffViewEntity row);
 
   default Instant toInstant(ZonedDateTime changedAt) {
     return changedAt.toInstant();

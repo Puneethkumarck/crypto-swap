@@ -19,8 +19,8 @@ import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.pendingWrit
 import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.pendingWriteOffOfADepositNoExchangeHolds;
 import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.postedWriteOff;
 import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.recordWriteOffBuilder;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.refusedAgainWriteOff;
 import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.refusedWriteOff;
-import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.rejectedWriteOff;
 import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.retriedReference;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
@@ -342,6 +342,21 @@ class WriteOffControllerIntegrationTest extends RestControllerAbstractTest {
       assertUnchanged(pending);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"ab", "a23456789012345678901234567890123456z"})
+    void shouldRefuseAKeyThatIsNotThreeToThirtySixVisibleCharacters(String key) throws Exception {
+      // given
+      var pending = writeOffs.save(pendingWriteOff());
+
+      // when
+      var result = order(OpsRoutes.APPROVE_WRITE_OFF, pending.publicId(), ALICE_KEY, key, body(APPROVE_REASON));
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST,
+        "The Idempotency-Key header must be 3 to 36 visible ASCII characters");
+      assertUnchanged(pending);
+    }
+
     @Test
     void shouldRefuseAnApprovalWithoutAKey() throws Exception {
       // given
@@ -405,18 +420,70 @@ class WriteOffControllerIntegrationTest extends RestControllerAbstractTest {
     }
 
     @Test
-    void shouldRefuseToApproveARejectedWriteOff() throws Exception {
+    void shouldRefuseToApproveAWriteOffRejectedBefore() throws Exception {
       // given
-      var rejected = writeOffs.save(rejectedWriteOff());
+      var pending = writeOffs.save(pendingWriteOff());
+      order(OpsRoutes.REJECT_WRITE_OFF, pending.publicId(), BOB_KEY, "op-reject-first", body(REJECT_REASON));
 
       // when
-      var result = order(OpsRoutes.APPROVE_WRITE_OFF, rejected.publicId(), ALICE_KEY, "op-approve-rejected",
+      var result = order(OpsRoutes.APPROVE_WRITE_OFF, pending.publicId(), ALICE_KEY, "op-approve-rejected",
         body(APPROVE_REASON));
 
       // then
       assertApiError(result, HttpStatus.CONFLICT, ErrorCodes.WRITE_OFF_ACTION_NOT_OFFERED,
-        "Write-off %s offers no APPROVE in status REJECTED".formatted(rejected.publicId()));
-      assertUnchanged(rejected);
+        "Write-off %s offers no APPROVE in status REJECTED".formatted(pending.publicId()));
+      assertNothingPosted(pending);
+      assertThat(actionsOn(pending)).extracting(OperatorActionResponse::action)
+        .containsExactly(OperatorActionType.REJECT_WRITE_OFF);
+    }
+
+    @Test
+    void shouldAnswerARejectionReplayAndRecordItOnce() throws Exception {
+      // given
+      var pending = writeOffs.save(pendingWriteOff());
+      var first = order(OpsRoutes.REJECT_WRITE_OFF, pending.publicId(), BOB_KEY, "op-reject-replay",
+        body(REJECT_REASON));
+
+      // when
+      var second = order(OpsRoutes.REJECT_WRITE_OFF, pending.publicId(), BOB_KEY, "op-reject-replay",
+        body(REJECT_REASON));
+
+      // then
+      assertThat(responseReader.read(second, WriteOffResponse.class))
+        .isEqualTo(responseReader.read(first, WriteOffResponse.class));
+      assertThat(actionsOn(pending)).extracting(OperatorActionResponse::action)
+        .containsExactly(OperatorActionType.REJECT_WRITE_OFF);
+    }
+
+    @Test
+    void shouldRefuseARejectionUnderTheKeyOfAnApproval() throws Exception {
+      // given
+      var pending = writeOffs.save(pendingWriteOff());
+      order(OpsRoutes.APPROVE_WRITE_OFF, pending.publicId(), ALICE_KEY, "op-approve-then-reject",
+        body(APPROVE_REASON));
+
+      // when
+      var result = order(OpsRoutes.REJECT_WRITE_OFF, pending.publicId(), ALICE_KEY, "op-approve-then-reject",
+        body(APPROVE_REASON));
+
+      // then
+      assertApiError(result, HttpStatus.UNPROCESSABLE_CONTENT, ErrorCodes.IDEMPOTENCY_KEY_REUSED,
+        "The Idempotency-Key op-approve-then-reject was already used for a different write-off order");
+      assertThat(actionsOn(pending)).extracting(OperatorActionResponse::action)
+        .containsExactly(OperatorActionType.APPROVE_WRITE_OFF);
+    }
+
+    @Test
+    void shouldAnswerNotFoundForAnUnknownWriteOff() throws Exception {
+      // given
+      var unknown = UUID.randomUUID();
+
+      // when
+      var result = order(OpsRoutes.REJECT_WRITE_OFF, unknown, BOB_KEY, "op-reject-unknown", body(REJECT_REASON));
+
+      // then
+      assertApiError(result, HttpStatus.NOT_FOUND, ErrorCodes.WRITE_OFF_NOT_FOUND,
+        "No write-off has the ID " + unknown);
     }
 
     @Test
@@ -455,6 +522,20 @@ class WriteOffControllerIntegrationTest extends RestControllerAbstractTest {
       assertThat(actionsOn(refused)).singleElement().usingRecursiveComparison().ignoringFields("id", "actedAt")
         .isEqualTo(new OperatorActionResponse(null, ALICE, OperatorActionType.RETRY_WRITE_OFF_POSTING,
           SubjectType.WRITE_OFF, refused.publicId().toString(), RETRY_REASON, Instant.EPOCH));
+    }
+
+    @Test
+    void shouldRetryAPostingRefusedTwiceUnderTheThirdNumber() throws Exception {
+      // given
+      var refusedTwice = writeOffs.save(refusedAgainWriteOff());
+
+      // when
+      order(OpsRoutes.RETRY_WRITE_OFF_POSTING, refusedTwice.publicId(), ALICE_KEY, "op-retry-third",
+        body(RETRY_REASON));
+
+      // then
+      assertThat(postingRequests(refusedTwice, 1)).extracting(PostingRequestedEvent::reference)
+        .containsExactly(retriedReference(refusedTwice, 3));
     }
 
     @Test
@@ -507,12 +588,48 @@ class WriteOffControllerIntegrationTest extends RestControllerAbstractTest {
       // then
       await().during(NOTHING_WITHIN).atMost(NOTHING_WITHIN.plusSeconds(5))
         .until(() -> statusOf(pending) == WriteOff.Status.POSTING_COMPLETED);
-      assertThat(list("").content()).singleElement().satisfies(entry -> {
-        assertThat(entry.status()).isEqualTo(WriteOffStatus.POSTING_COMPLETED);
-        assertThat(entry.postingReference()).isEqualTo(retriedReference(pending, 2));
-      });
+      var completed = writeOffs.findByPublicId(pending.publicId()).orElseThrow();
+      assertThat(list("").content()).containsExactly(new WriteOffResponse(pending.publicId(), SOME_EXCHANGE_ID, null,
+        btc("0.01"), WRITE_OFF_REASON, WRITE_OFF_ORIGIN, entries(), WriteOffStatus.POSTING_COMPLETED,
+        retriedReference(pending, 2), SOME_DEPOSIT_CLOCK.instant(),
+        completed.statusHistory().getLast().changedAt().toInstant()));
       assertThat(actionsOn(pending)).extracting(OperatorActionResponse::action)
         .containsExactlyInAnyOrder(OperatorActionType.APPROVE_WRITE_OFF, OperatorActionType.RETRY_WRITE_OFF_POSTING);
+    }
+
+    @Test
+    void shouldCompleteAWriteOffPostedUnderItsFixedReference() throws Exception {
+      // given
+      var pending = writeOffs.save(pendingWriteOff());
+      order(OpsRoutes.APPROVE_WRITE_OFF, pending.publicId(), ALICE_KEY, "op-post-approve", body(APPROVE_REASON));
+      var request = postingRequests(pending, 1).getFirst();
+
+      // when
+      answer(request, PostingOutcome.POSTED);
+
+      // then
+      awaitStatus(pending, WriteOff.Status.POSTING_COMPLETED);
+      assertThat(request.reference()).isEqualTo(firstReference(pending));
+    }
+
+    @Test
+    void shouldAnswerAnApprovalReplayedAfterThePostingWithTheCompletedWriteOff() throws Exception {
+      // given
+      var pending = writeOffs.save(pendingWriteOff());
+      order(OpsRoutes.APPROVE_WRITE_OFF, pending.publicId(), ALICE_KEY, "op-post-replay", body(APPROVE_REASON));
+      answer(postingRequests(pending, 1).getFirst(), PostingOutcome.POSTED);
+      awaitStatus(pending, WriteOff.Status.POSTING_COMPLETED);
+
+      // when
+      var result = order(OpsRoutes.APPROVE_WRITE_OFF, pending.publicId(), ALICE_KEY, "op-post-replay",
+        body(APPROVE_REASON));
+
+      // then
+      assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+      assertThat(responseReader.read(result, WriteOffResponse.class).status())
+        .isEqualTo(WriteOffStatus.POSTING_COMPLETED);
+      assertThat(onlyPostingRequests(pending)).hasSize(1);
+      assertThat(actionsOn(pending)).hasSize(1);
     }
 
     @Test
@@ -646,9 +763,8 @@ class WriteOffControllerIntegrationTest extends RestControllerAbstractTest {
   }
 
   private void assertUnchanged(WriteOff writeOff) throws Exception {
-    var stored = writeOffs.findByPublicId(writeOff.publicId()).orElseThrow();
-    assertThat(stored.getCurrentState()).isEqualTo(writeOff.getCurrentState());
-    assertThat(stored.orders()).isEqualTo(writeOff.orders());
+    assertThat(writeOffs.findByPublicId(writeOff.publicId())).get().usingRecursiveComparison()
+      .ignoringFields("version").isEqualTo(writeOff);
     assertThat(actionsOn(writeOff)).isEmpty();
     assertNothingPosted(writeOff);
   }

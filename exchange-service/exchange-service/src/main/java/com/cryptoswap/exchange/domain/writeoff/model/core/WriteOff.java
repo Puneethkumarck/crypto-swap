@@ -150,7 +150,7 @@ public record WriteOff(
 
   public boolean isReplayOf(WriteOffOrder order) {
     var applied = orders.stream()
-      .filter(earlier -> earlier.idempotencyKey().equals(order.idempotencyKey()))
+      .filter(earlier -> earlier.idempotencyKey().equalsIgnoreCase(order.idempotencyKey()))
       .findFirst();
     if (applied.isEmpty()) {
       return false;

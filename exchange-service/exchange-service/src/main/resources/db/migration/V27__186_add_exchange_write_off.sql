@@ -1,11 +1,12 @@
 -- One row per loss written off to LOSSES (#186, ADR-0031), kept apart from the Exchange or unassigned deposit it
 -- came from. origin names what caused it and is unique, so a repeated cause records one write-off. exchange_id and
 -- deposit_address carry the Posting's key for ledger-service; at least one is set. The Posting always debits LOSSES
--- and credits credited_account by amount. status is the last entry of the history, kept here for the list.
+-- and credits credited_account by amount. status is the last entry of the history, kept here for the list. origin
+-- compares byte for byte, since it may embed a case-sensitive value such as a Deposit Address.
 CREATE TABLE exchange_write_off (
   id               CHAR(36)        NOT NULL,
   public_id        CHAR(36)        NOT NULL,
-  origin           VARCHAR(128)    NOT NULL,
+  origin           VARCHAR(128)    CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   exchange_id      CHAR(36)        NULL,
   deposit_address  VARCHAR(128)    NULL,
   asset            VARCHAR(16)     NOT NULL,
@@ -37,7 +38,8 @@ CREATE TABLE exchange_write_off_history (
 );
 
 -- Every order an operator gave on a write-off (approve, reject, retry), in order: its Idempotency-Key names one
--- request for good, so a repeated request is answered as a replay (Architecture standard, Idempotency keys).
+-- request for good, so a repeated request is answered as a replay (Architecture standard, Idempotency keys). Keys
+-- compare ignoring case, as exchange_operator_action's do, and WriteOff.isReplayOf matches them the same way.
 CREATE TABLE exchange_write_off_order (
   write_off_id    CHAR(36)     NOT NULL,
   position        INT          NOT NULL,
