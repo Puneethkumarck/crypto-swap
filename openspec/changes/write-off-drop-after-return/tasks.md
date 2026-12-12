@@ -5,8 +5,8 @@
 
 ## 2. Handlers
 
-- [ ] 2.1 `ExchangeCommandHandler.dropExtraDeposit` records the write-off when the dropped record's return went out, and logs the drop at ERROR naming the write-off; `applyExtraDepositTransfer` records it when a completed return is applied to a record already dropped. Tests in `ExchangeCommandHandlerTest`: each path, a requested return dropped then failed (no write-off), and each path run twice
-- [ ] 2.2 `UnassignedDepositDroppedHandler` and `UnassignedDepositReturnSettledHandler` record it the same way. Tests in their handler tests: each path, a failed return (no write-off), and each path run twice
+- [x] 2.1 `ExchangeCommandHandler.dropExtraDeposit` records the write-off when the dropped record's return went out, and logs the drop at ERROR naming the write-off; `applyExtraDepositTransfer` records it when a completed return is applied to a record already dropped. Tests in `ExchangeCommandHandlerTest`: each path, a requested return dropped then failed (no write-off), and each path run twice
+- [x] 2.2 `UnassignedDepositDroppedHandler` and `UnassignedDepositReturnSettledHandler` record it the same way. Tests in their handler tests: each path, a failed return (no write-off), and each path run twice
 
 ## 3. Integration and business tests
 

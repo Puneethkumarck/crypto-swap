@@ -23,6 +23,7 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.SOME_VENU
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.SOME_VENUE_ORDER_TIMEOUT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.mock;
 
 import com.cryptoswap.exchange.domain.creationlimit.model.core.IpKey;
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
@@ -47,6 +48,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
+import com.cryptoswap.exchange.domain.writeoff.WriteOffCommandHandler;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowOptions;
@@ -84,6 +86,7 @@ class ExchangeWorkflowExpiryRaceTest {
 
   private final InMemoryExchanges exchanges = new InMemoryExchanges();
   private final List<StateChangedEvent> published = new CopyOnWriteArrayList<>();
+  private final WriteOffCommandHandler writeOffs = mock(WriteOffCommandHandler.class);
 
   private TestWorkflowEnvironment environment;
   private WorkflowClient client;
@@ -100,7 +103,7 @@ class ExchangeWorkflowExpiryRaceTest {
       new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
       SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
       SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY, SOME_MARGIN,
-      new ExchangeStateUpdater(),
+      new ExchangeStateUpdater(), writeOffs,
       new EnvironmentClock(environment));
     var worker = environment.newWorker(TASK_QUEUE);
     worker.registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class);
