@@ -90,6 +90,25 @@ public final class ExtraDepositFixtures {
       SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK)).getLast().exchange();
   }
 
+  public static Exchange withClosedAndDroppedExtraDeposit(Exchange exchange) {
+    var updater = new ExchangeStateUpdater();
+    var posted = withPostedExtraDeposit(exchange);
+    var depositId = posted.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
+    var ordered = posted.orderExtraDeposit(depositId, new ExtraDepositOrder(ExtraDepositOrderKind.CLOSE,
+      "closed-by-hand", null, "Returned by hand", "alice", null, SOME_DEPOSIT_CLOCK.instant(), false)).exchange();
+    var closed = updater.apply(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
+      SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK)).getLast().exchange();
+    return updater.apply(closed, closed.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK)).getLast()
+      .exchange();
+  }
+
+  public static Exchange withClosedAndDroppedExtraDepositRefused(Exchange exchange) {
+    var dropped = withClosedAndDroppedExtraDeposit(exchange);
+    var reference = dropped.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
+    return new ExchangeStateUpdater().apply(dropped, dropped.extraDepositPostedSteps(EXTRA_TRANSFER_ID, reference,
+      PostingOutcome.REFUSED, SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK)).getLast().exchange();
+  }
+
   public static Exchange withConfirmingExtraDeposit(Exchange exchange) {
     return new ExchangeStateUpdater().apply(exchange, exchange.depositSteps(wrongAssetSeen(0), REQUIRED_CONFIRMATIONS,
       EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK)).getLast().exchange();

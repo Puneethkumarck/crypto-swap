@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.application.controller.ops;
 
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.uniquePostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withClosedAndDroppedExtraDepositRefused;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withConfirmingExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withFeeRefusedExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withPostedExtraDeposit;
@@ -233,6 +234,40 @@ class ExtraDepositControllerIntegrationTest extends RestControllerAbstractTest {
   }
 
   @Test
+  void shouldRetryTheRefusedReversalOfAClosedRecordAtOnceAndRecordTheAction() throws Exception {
+    // given
+    var refused = exchanges.save(withClosedAndDroppedExtraDepositRefused(uniquePostedExchange()));
+    var reference = refused.publicId() + ":X" + ExtraDeposit.referenceHashOf(EXTRA_TRANSFER_ID) + ":DROPPED:2";
+
+    // when
+    var result = postTo(OpsRoutes.RETRY_EXTRA_DEPOSIT, refused.publicId(), depositIdOf(refused), "closed-retry-1",
+      objectMapper.writeValueAsString(new ExtraDepositRetryRequest(REASON)));
+
+    // then
+    assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+    assertThat(recordOf(refused).getCurrentState()).isEqualTo(ExtraDeposit.Status.DROP_POSTING_TRIGGERED);
+    assertThat(postingRequestsNamed(refused, reference)).isEqualTo(1);
+    assertThat(signals(refused)).isZero();
+    assertThat(actionsOn(refused)).extracting(OperatorActionResponse::action)
+      .containsExactly(OperatorActionType.RETRY_EXTRA_DEPOSIT_STEP);
+  }
+
+  @Test
+  void shouldRefuseAReturnOfAClosedRecordThatWasDropped() throws Exception {
+    // given
+    validAddress();
+    var refused = exchanges.save(withClosedAndDroppedExtraDepositRefused(uniquePostedExchange()));
+
+    // when
+    var result = sendReturn(refused, "closed-dropped-return", DESTINATION);
+
+    // then
+    assertThat(codeOf(result)).isEqualTo(List.of(HttpStatus.CONFLICT.value(), ErrorCodes.EXTRA_DEPOSIT_NOT_ACTIONABLE));
+    assertThat(actionsOn(refused)).isEmpty();
+    assertThat(recordOf(refused).getCurrentState()).isEqualTo(ExtraDeposit.Status.DROP_POSTING_FAILED);
+  }
+
+  @Test
   void shouldCloseAPostedRecordAndRecordTheAction() throws Exception {
     // given
     var posted = exchanges.save(withPostedExtraDeposit(uniquePostedExchange()));
@@ -319,6 +354,12 @@ class ExtraDepositControllerIntegrationTest extends RestControllerAbstractTest {
       .param("subject", exchange.publicId().toString())).andReturn();
     assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
     return objectMapper.readValue(result.getResponse().getContentAsString(), ActionPage.class).content();
+  }
+
+  private int postingRequestsNamed(Exchange exchange, String reference) {
+    return Objects.requireNonNull(jdbcTemplate.queryForObject(
+      "select count(*) from exchange_outbox_record where record_key = ? and payload like ?", Integer.class,
+      exchange.publicId().toString(), "%\"" + reference + "\"%"));
   }
 
   private int signals(Exchange exchange) {

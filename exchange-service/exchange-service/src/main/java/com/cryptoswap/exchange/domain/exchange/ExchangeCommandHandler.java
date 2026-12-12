@@ -133,9 +133,9 @@ public class ExchangeCommandHandler {
         + "transferId={} status={}", exchangeId, transferId, record.getCurrentState());
       return;
     }
-    if (record.getCurrentState() == ExtraDeposit.Status.CLOSED) {
-      log.error("Extra deposit dropped after an operator closed it; its deposit Posting stands and an operator must "
-        + "reconcile it exchangeId={} transferId={}", exchangeId, transferId);
+    if (record.wasClosed()) {
+      log.error("Extra deposit dropped after an operator closed it; its deposit Posting is reversed, review it "
+        + "exchangeId={} transferId={} status={}", exchangeId, transferId, record.getCurrentState());
       return;
     }
     log.warn("Extra deposit dropped exchangeId={} transferId={} status={}", exchangeId, transferId,

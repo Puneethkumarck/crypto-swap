@@ -27,6 +27,7 @@ import com.cryptoswap.custody.api.model.TransferOutcome;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.ExchangeTopics;
+import com.cryptoswap.exchange.api.model.ExtraDepositCloseRequest;
 import com.cryptoswap.exchange.api.model.ExtraDepositRetryRequest;
 import com.cryptoswap.exchange.api.model.ExtraDepositReturnRequest;
 import com.cryptoswap.exchange.api.model.ExtraDepositStatus;
@@ -273,6 +274,46 @@ class ExtraDepositBusinessTest extends BusinessTest {
       .isEqualTo(List.of(debit(Account.OWED_TO_GUESTS, Asset.ETH, "0.2"), credit(Account.CUSTODY, Asset.ETH, "0.2")));
   }
 
+  @Test
+  void shouldReverseAnotherAssetAnOperatorClosedOnceItIsDroppedAfterARetryWithTheStatusUnchanged() throws Exception {
+    // given
+    givenEveryCheckPasses();
+    var created = expired();
+    var transferId = "transfer-extra-closed-" + UUID.randomUUID();
+    helper.publishDeposit(depositOf(created, transferId, AssetCode.ETH, "0.2", 30));
+    helper.publishPosted(extra.posting(created, referenceOf(created, transferId, "DEPOSIT:1")));
+    await().atMost(PATIENCE).until(() -> ops(created).extraDeposits().getFirst().status(),
+      status -> status == ExtraDepositStatus.DEPOSIT_POSTING_COMPLETED);
+    close(created);
+    await().atMost(PATIENCE).until(() -> ops(created).extraDeposits().getFirst().status(),
+      status -> status == ExtraDepositStatus.CLOSED);
+
+    // when
+    otherServices.send(CustodyTopics.DEPOSIT_DROPPED_NOTIFICATIONS, created.exchangeId().toString(),
+      objectMapper.writeValueAsString(new DepositDroppedNotification(created.exchangeId(), created.depositAddress(),
+        transferId, "0xextra", AssetCode.ETH, new BigDecimal("0.2"), Instant.now())));
+    helper.publishRefused(extra.posting(created, referenceOf(created, transferId, "DROPPED:1")));
+    await().atMost(PATIENCE).until(() -> ops(created).extraDeposits().getFirst().status(),
+      status -> status == ExtraDepositStatus.DROP_POSTING_FAILED);
+    retry(created);
+    var reversal = extra.posting(created, referenceOf(created, transferId, "DROPPED:2"));
+    helper.publishPosted(reversal);
+
+    // then
+    await().atMost(PATIENCE).until(() -> ops(created).extraDeposits().getFirst().status(),
+      status -> status == ExtraDepositStatus.DROP_POSTING_COMPLETED);
+    var record = ops(created).extraDeposits().getFirst();
+    assertThat(List.of(record.closed(), record.droppedAt() != null, record.open())).isEqualTo(List.of(true, true,
+      false));
+    assertThat(reversal.entries()).usingRecursiveComparison()
+      .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+      .isEqualTo(List.of(debit(Account.OWED_TO_GUESTS, Asset.ETH, "0.2"), credit(Account.CUSTODY, Asset.ETH, "0.2")));
+    assertThat(exchangeServiceClient.exchange(created.exchangeId()).status()).isEqualTo(ExchangeStatus.EXPIRED);
+    assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), Duration.ofSeconds(3))))
+      .filteredOn(change -> change.status() == ExchangeStatus.VERIFYING)
+      .hasSize(1);
+  }
+
   private ExchangeResponse expired() {
     var created = exchangeServiceClient.createExchange(UUID.randomUUID().toString(), uniqueClientIp(),
       CREATE_EXCHANGE_REQUEST);
@@ -297,6 +338,21 @@ class ExtraDepositBusinessTest extends BusinessTest {
       .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
       .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(
         new ExtraDepositReturnRequest(destination, REASON))))
+      .build(), HttpResponse.BodyHandlers.ofString());
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+  }
+
+  private void close(ExchangeResponse created) throws IOException, InterruptedException {
+    var depositId = ops(created).extraDeposits().getFirst().extraDepositId();
+    var path = OpsRoutes.CLOSE_EXTRA_DEPOSIT.replace("{exchangeId}", created.exchangeId().toString())
+      .replace("{depositId}", depositId.toString());
+    var response = http.send(HttpRequest.newBuilder(URI.create(serviceUrl + path))
+      .header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY))
+      .header(OpsRoutes.IDEMPOTENCY_KEY_HEADER, UUID.randomUUID().toString())
+      .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+      .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
+      .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(
+        new ExtraDepositCloseRequest(REASON))))
       .build(), HttpResponse.BodyHandlers.ofString());
     assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
   }

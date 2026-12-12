@@ -49,6 +49,7 @@ import java.math.MathContext;
 import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -479,7 +480,7 @@ public record Exchange(
     if (known.isEmpty()) {
       return List.of();
     }
-    return onExtraDeposit(transferId, known.get().droppedSteps(clock), true, null, clock);
+    return onExtraDeposit(transferId, known.get().droppedSteps(clock), !known.get().wasClosed(), null, clock);
   }
 
   public List<Function<Exchange, ExchangeChangeResult>> extraDepositDueSteps(String transferId, RefundFeeQuote fee,
@@ -517,7 +518,19 @@ public record Exchange(
     if (record.isReplayOf(order)) {
       return new ExchangeChangeResult(this, null);
     }
-    return withExtraDeposit(record.ordered(order), new ExtraDepositChanged(publicId, record.transferId()));
+    var ordered = record.ordered(order);
+    if (!record.wasClosed()) {
+      return withExtraDeposit(ordered, new ExtraDepositChanged(publicId, record.transferId()));
+    }
+    var current = ordered;
+    StateChangedEvent request = null;
+    for (var step : ordered.dueSteps(refundAddress, RefundFeeQuote.NOT_READ, Clock.fixed(order.orderedAt(),
+      ZoneOffset.UTC))) {
+      var change = step.apply(current);
+      current = change.deposit();
+      request = change.event() == null ? request : change.event();
+    }
+    return withExtraDeposit(current, request);
   }
 
   private List<Function<Exchange, ExchangeChangeResult>> onExtraDeposit(String transferId,

@@ -751,6 +751,114 @@ class ExtraDepositTest {
     }
 
     @Test
+    void shouldReverseTheDepositPostingWhenAClosedRecordIsDropped() {
+      // given
+      var closed = closed();
+      var dropped = closed.toBuilder().droppedAt(SOME_DEPOSIT_CLOCK.instant()).build();
+
+      // when
+      var actual = run(closed, closed.droppedSteps(SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual).isEqualTo(List.of(new ExtraDepositChange(withStatus(dropped,
+        ExtraDeposit.Status.DROP_POSTING_TRIGGERED, "The custody vendor reports the transfer dropped",
+        UserDetails.SYSTEM_USER, SOME_DEPOSIT_CLOCK), dropPosting(PREFIX + ":DROPPED:1"))));
+    }
+
+    @Test
+    void shouldChangeNothingWhenAClosedRecordIsDroppedAgain() {
+      // given
+      var dropped = closedAndDropped();
+
+      // when
+      var actual = dropped.droppedSteps(SOME_DEPOSIT_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PostingOutcome.class)
+    void shouldApplyTheResultOfAClosedRecordsReversal(PostingOutcome outcome) {
+      // given
+      var dropped = closedAndDropped();
+
+      // when
+      var actual = last(dropped, dropped.postedSteps(PREFIX + ":DROPPED:1", outcome, SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual.getCurrentState()).isEqualTo(outcome == PostingOutcome.POSTED
+        ? ExtraDeposit.Status.DROP_POSTING_COMPLETED
+        : ExtraDeposit.Status.DROP_POSTING_FAILED);
+      assertThat(actual.offersRetry()).isEqualTo(outcome == PostingOutcome.REFUSED);
+    }
+
+    @Test
+    void shouldRequestTheRefusedReversalOfAClosedRecordAgainUnderTheNextReference() {
+      // given
+      var dropped = closedAndDropped();
+      var refused = last(dropped, dropped.postedSteps(PREFIX + ":DROPPED:1", PostingOutcome.REFUSED,
+        SOME_DEPOSIT_CLOCK)).ordered(retryOrder());
+
+      // when
+      var actual = run(refused, refused.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK)).getLast();
+
+      // then
+      assertThat(actual.deposit().getCurrentState()).isEqualTo(ExtraDeposit.Status.DROP_POSTING_TRIGGERED);
+      assertThat(actual.event()).isEqualTo(dropPosting(PREFIX + ":DROPPED:2"));
+    }
+
+    static Stream<ExtraDepositOrder> ordersRefusedOnADroppedClosedRecord() {
+      return Stream.of(new ExtraDepositOrder(ExtraDepositOrderKind.RETURN, "closed-dropped-return",
+        SOME_REFUND_ADDRESS, "Again", OPERATOR, ETH_FEE, SOME_DEPOSIT_TIME, false),
+        new ExtraDepositOrder(ExtraDepositOrderKind.CLOSE, "closed-dropped-close", null, "Again", OPERATOR, null,
+          SOME_DEPOSIT_TIME, false));
+    }
+
+    @ParameterizedTest
+    @MethodSource("ordersRefusedOnADroppedClosedRecord")
+    void shouldRefuseAReturnOrACloseOfADroppedClosedRecord(ExtraDepositOrder order) {
+      // given
+      var dropped = closedAndDropped();
+
+      // when / then
+      assertThatThrownBy(() -> dropped.ordered(order)).isExactlyInstanceOf(ExtraDepositNotActionableException.class)
+        .hasMessage("Extra deposit %s takes no %s order in status DROP_POSTING_TRIGGERED"
+          .formatted(dropped.publicId(), order.kind()));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PostingOutcome.class)
+    void shouldStaySettledForTheExchangeThroughTheReversal(PostingOutcome outcome) {
+      // given
+      var dropped = closedAndDropped();
+
+      // when
+      var actual = last(dropped, dropped.postedSteps(PREFIX + ":DROPPED:1", outcome, SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(List.of(dropped.isSettled(), dropped.wasClosed(), dropped.keepsTheAddress(),
+        dropped.countsAsOpen(), actual.isSettled(), actual.keepsTheAddress(), actual.countsAsOpen()))
+        .isEqualTo(List.of(true, true, false, false, true, false, false));
+    }
+
+    private static ExtraDeposit closed() {
+      var ordered = posted().ordered(closeOrder());
+      return last(ordered, ordered.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK));
+    }
+
+    private static ExtraDeposit closedAndDropped() {
+      var closed = closed();
+      return last(closed, closed.droppedSteps(SOME_DEPOSIT_CLOCK));
+    }
+
+    private static ExtraDepositPostingRequested dropPosting(String reference) {
+      return new ExtraDepositPostingRequested(SOME_EXCHANGE_ID, reference, ExtraDeposit.DEPOSIT_DROPPED, List.of(
+        new PostingEntry(LedgerAccount.OWED_TO_GUESTS, EntrySide.DEBIT, eth("1.25")),
+        new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, eth("1.25"))));
+    }
+
+    @Test
     void shouldOfferNoRetryWithNothingToRetry() {
       // given
       var deposit = posted();
@@ -1122,6 +1230,7 @@ class ExtraDepositTest {
       transition(ExtraDeposit.Status.HOLDING_MOVE_TRIGGERED, ExtraDeposit.Status.HOLDING_MOVE_FAILED),
       transition(ExtraDeposit.Status.HOLDING_MOVE_FAILED, ExtraDeposit.Status.REFUND_ADDRESS_MISSING),
       transition(ExtraDeposit.Status.HOLDING_MOVE_FAILED, ExtraDeposit.Status.CLOSED),
+      transition(ExtraDeposit.Status.CLOSED, ExtraDeposit.Status.DROP_POSTING_TRIGGERED),
       transition(ExtraDeposit.Status.HOLDING_MOVE_FAILED, ExtraDeposit.Status.DROP_POSTING_TRIGGERED),
       transition(ExtraDeposit.Status.HOLDING_MOVE_COMPLETED, ExtraDeposit.Status.HOLDING_POSTING_TRIGGERED),
       transition(ExtraDeposit.Status.HOLDING_POSTING_TRIGGERED, ExtraDeposit.Status.HOLDING_POSTING_COMPLETED),

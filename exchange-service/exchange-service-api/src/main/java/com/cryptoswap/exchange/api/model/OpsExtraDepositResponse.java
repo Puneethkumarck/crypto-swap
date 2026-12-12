@@ -30,5 +30,6 @@ public record OpsExtraDepositResponse(
   boolean refundPending,
   @Nullable Instant awaitingAddressSince,
   @Nullable OpsExtraDepositHoldingTransferResponse holdingMove,
-  @Nullable OpsExtraDepositHoldingTransferResponse holdingRefund) {
+  @Nullable OpsExtraDepositHoldingTransferResponse holdingRefund,
+  boolean closed) {
 }
