@@ -51,11 +51,12 @@ export type Payout = { transactionHash: string; amount: CryptoAmount };
 // requested, and the transaction hash once custody-service confirmed it.
 export type Refund = { state: string; amount?: CryptoAmount; transactionHash?: string };
 // A later deposit to the Deposit Address (#170): its amount, when it arrived and its refund's state as exchange-service
-// names it, with what was sent and its hash once refunded.
+// names it, with what was sent and its hash once refunded, and whether its refund waits for an operator (#208).
 export type LaterDeposit = {
   amount: CryptoAmount;
   receivedAt: string;
   state: string;
+  delayed?: true;
   refundedAmount?: CryptoAmount;
   transactionHash?: string;
 };
@@ -337,6 +338,7 @@ function toLaterDeposit(data: LaterDepositResponse): LaterDeposit | undefined {
     amount,
     receivedAt: data.receivedAt,
     state: data.state,
+    ...(data.delayed === true ? { delayed: true as const } : {}),
     ...(refundedAmount ? { refundedAmount } : {}),
     ...(data.transactionHash ? { transactionHash: data.transactionHash } : {}),
   };

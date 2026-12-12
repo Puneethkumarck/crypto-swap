@@ -8,6 +8,7 @@ public record LaterDepositResponse(
   CryptoAmountResponse amount,
   Instant receivedAt,
   LaterDepositRefundState state,
+  boolean delayed,
   @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable CryptoAmountResponse refundedAmount,
   @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String transactionHash) {
 }

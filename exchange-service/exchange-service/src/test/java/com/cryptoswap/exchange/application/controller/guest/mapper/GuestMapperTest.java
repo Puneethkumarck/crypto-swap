@@ -37,8 +37,10 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createExchangeBuilder;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.refundScreened;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withConfirmingExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withMovedCooldownDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withRefundScreeningCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreeningCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withWaitingCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingHeldExchange;
@@ -68,6 +70,7 @@ import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewRelease
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.heldExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningFailedExchange;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.cryptoswap.exchange.api.model.ApprovalAnswer;
 import com.cryptoswap.exchange.api.model.ApprovalDecision;
@@ -82,6 +85,8 @@ import com.cryptoswap.exchange.api.model.RefundState;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundFeeQuote;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.VerifyingReason;
 import java.math.BigDecimal;
 import java.util.Arrays;
@@ -116,7 +121,7 @@ class GuestMapperTest {
       ExchangeStatus.EXPIRED);
     assertThat(actual.laterDeposits()).containsExactly(new LaterDepositResponse(
       mapper.toResponse(deposit.amount()), deposit.firstSeenAt(), LaterDepositRefundState.NO_REFUND_ADDRESS,
-      null, null));
+      false, null, null));
     assertThat(actual.refund()).isNull();
   }
 
@@ -143,6 +148,37 @@ class GuestMapperTest {
 
     // then
     assertThat(actual).extracting(LaterDepositResponse::state).containsExactly(LaterDepositRefundState.ADDRESS_HELD);
+  }
+
+  @Test
+  void shouldShowAStoppedLaterDepositRefundAsDelayed() {
+    // given
+    var screening = withRefundScreeningCooldownDeposit(finishedCoolingExchange());
+    var reference = screening.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
+    var stopped = List.of(refundScreened(screening, ScreeningDecision.HOLD, RefundFeeQuote.NOT_READ),
+      screening.extraDepositTimedOut(EXTRA_TRANSFER_ID, reference).exchange(),
+      refundScreened(screening, ScreeningDecision.PROCEED, RefundFeeQuote.REFUSED));
+
+    // when
+    var actual = stopped.stream().map(mapper::toResponse).map(ExchangeResponse::laterDeposits).toList();
+
+    // then
+    assertThat(actual).allSatisfy(deposits -> assertThat(deposits)
+      .extracting(LaterDepositResponse::state, LaterDepositResponse::delayed)
+      .containsExactly(tuple(LaterDepositRefundState.REFUNDING, true)));
+  }
+
+  @Test
+  void shouldNotShowALaterDepositRefundAsDelayedWhileItsScreeningIsAwaited() {
+    // given
+    var screening = withRefundScreeningCooldownDeposit(finishedCoolingExchange());
+
+    // when
+    var actual = mapper.toResponse(screening).laterDeposits();
+
+    // then
+    assertThat(actual).extracting(LaterDepositResponse::state, LaterDepositResponse::delayed)
+      .containsExactly(tuple(LaterDepositRefundState.REFUNDING, false));
   }
 
   @Test

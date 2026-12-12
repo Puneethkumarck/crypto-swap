@@ -265,6 +265,9 @@
           "amount" : {
             "$ref" : "#/components/schemas/CryptoAmountResponse"
           },
+          "delayed" : {
+            "type" : "boolean"
+          },
           "receivedAt" : {
             "format" : "date-time",
             "type" : "string"

@@ -274,6 +274,33 @@ describe("guest API", () => {
     expect(result.ok && "delayed" in result.value).toBe(false);
   });
 
+  it("reads a later deposit whose refund waits for an operator as delayed", async () => {
+    const laterDeposit = { amount: { value: "0.3", asset: "BTC" }, receivedAt: "2026-12-10T10:16:30Z" };
+    service.on(EXCHANGES, () => ({
+      status: 200,
+      body: exchangeBody({ laterDeposits: [{ ...laterDeposit, state: "REFUNDING", delayed: true }] }),
+    }));
+
+    const result = await getExchange(EXCHANGE_ID);
+
+    expect(result.ok && result.value.laterDeposits).toEqual([{ ...laterDeposit, state: "REFUNDING", delayed: true }]);
+  });
+
+  it.each([false, undefined])("reads a later deposit whose delayed is %s as not delayed", async (delayed) => {
+    service.on(EXCHANGES, () => ({
+      status: 200,
+      body: exchangeBody({
+        laterDeposits: [
+          { amount: { value: "0.3", asset: "BTC" }, receivedAt: "2026-12-10T10:16:30Z", state: "REFUNDING", delayed },
+        ],
+      }),
+    }));
+
+    const result = await getExchange(EXCHANGE_ID);
+
+    expect(result.ok && result.value.laterDeposits?.map((deposit) => "delayed" in deposit)).toEqual([false]);
+  });
+
   it("reads a refunded Exchange with its reason, the amount sent and the refund's hash", async () => {
     service.on(EXCHANGES, () => ({
       status: 200,

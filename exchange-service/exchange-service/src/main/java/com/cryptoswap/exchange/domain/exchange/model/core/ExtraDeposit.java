@@ -511,6 +511,10 @@ public record ExtraDeposit(
       || (getCurrentState() == Status.REFUND_SCREENING_TRIGGERED && delayed));
   }
 
+  public boolean refundStopped() {
+    return refundScreeningStopped() || (kind == Kind.COOLDOWN && getCurrentState() == Status.REFUND_UNAVAILABLE);
+  }
+
   public boolean screensRefundAddress() {
     return kind == Kind.COOLDOWN && (getCurrentState() == Status.REFUND_SCREENING_TRIGGERED
       || getCurrentState() == Status.REFUND_SCREENING_FAILED);
