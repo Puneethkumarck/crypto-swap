@@ -945,6 +945,35 @@ class ExtraDepositTest {
     }
 
     @Test
+    void shouldRefuseACloseOfAConfirmingRecordThatHasItsConfirmations() {
+      // given
+      var confirmed = confirming().toBuilder().confirmations(12).build();
+
+      // when / then
+      assertThatThrownBy(() -> confirmed.ordered(closeOrder(), true))
+        .isExactlyInstanceOf(ExtraDepositNotActionableException.class)
+        .hasMessage("Extra deposit %s takes no CLOSE order in status CONFIRMING".formatted(confirmed.publicId()));
+    }
+
+    @Test
+    void shouldLetTheCloseLapseWhenTheTransferConfirmsBeforeItIsCarriedOut() {
+      // given
+      var ordered = confirming().ordered(closeOrder(), true);
+      var reported = last(ordered, ordered.reportedSteps(wrongAssetSeen(12), SOME_DEPOSIT_CLOCK));
+      var triggered = last(reported, reported.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK));
+      var posted = last(triggered, triggered.postedSteps(PREFIX + ":DEPOSIT:1", PostingOutcome.POSTED,
+        SOME_DEPOSIT_CLOCK));
+
+      // when
+      var actual = posted.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+      assertThat(List.of(triggered.getCurrentState(), triggered.pendingOrder().isEmpty(), posted.wasClosed(),
+        posted.isReturnable())).isEqualTo(List.of(ExtraDeposit.Status.DEPOSIT_POSTING_TRIGGERED, true, false, true));
+    }
+
+    @Test
     void shouldTellACloseWhileConfirmingFromACloseAfterThePosting() {
       // given
       var closedAfterPosting = closed();
@@ -1670,6 +1699,7 @@ class ExtraDepositTest {
       assertThat(List.of(closed.restartsTheCooldown(), closed.keepsTheAddress(), actual.restartsTheCooldown(),
         actual.keepsTheAddress(), actual.underReview(), actual.isReturnable(), actual.laterDepositState(true, false)))
         .isEqualTo(List.of(false, false, false, false, false, false, Optional.empty()));
+      assertThat(actual.dueSteps(SOME_REFUND_ADDRESS, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK)).isEmpty();
     }
 
     @Test

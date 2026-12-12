@@ -5483,6 +5483,44 @@ class ExchangeCommandHandlerTest {
       assertThat(output).contains("ERROR").contains("Extra deposit dropped after a late confirmation reopened it");
     }
 
+    @ParameterizedTest
+    @EnumSource(PostingOutcome.class)
+    void shouldLogTheDepositPostingResultOfAReopenedRecordThatDropped(PostingOutcome outcome, CapturedOutput output) {
+      // given
+      var reopened = withReopenedExtraDeposit(finishedCoolingExchange());
+      var dropped = last(reopened, reopened.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_COOLDOWN_END_CLOCK));
+      var reference = dropped.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
+      var expected = last(dropped, dropped.extraDepositPostedSteps(EXTRA_TRANSFER_ID, reference, outcome,
+        SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_END_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(dropped));
+      given(exchanges.save(expected)).willReturn(expected);
+
+      // when
+      handlerAt(SOME_COOLDOWN_END_CLOCK).applyExtraDepositPosting(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference,
+        outcome);
+
+      // then
+      assertThat(output).doesNotContain("an operator must retry it").contains(outcome == PostingOutcome.POSTED
+        ? "Deposit Posting recorded for a reopened extra deposit whose transfer dropped"
+        : "refused the deposit Posting of a dropped extra deposit; nothing was posted");
+    }
+
+    @Test
+    void shouldNotAlertAtTheDropOfAReopenedRecordStillAwaitingItsPosting(CapturedOutput output) {
+      // given
+      var reopened = withReopenedExtraDeposit(finishedCoolingExchange());
+      var dropped = last(reopened, reopened.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_COOLDOWN_END_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(reopened));
+      given(exchanges.save(dropped)).willReturn(dropped);
+
+      // when
+      handlerAt(SOME_COOLDOWN_END_CLOCK).dropExtraDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+      // then
+      assertThat(output).contains("its deposit Posting's result decides what an operator must reconcile")
+        .doesNotContain("ERROR");
+    }
+
     @Test
     void shouldDropTheRecordAndSignalItsWorkflowOnce() {
       // given

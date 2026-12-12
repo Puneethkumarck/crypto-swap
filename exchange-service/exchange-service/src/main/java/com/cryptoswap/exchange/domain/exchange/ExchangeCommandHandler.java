@@ -156,9 +156,15 @@ public class ExchangeCommandHandler {
         + "exchangeId={} transferId={}", exchangeId, transferId);
       return;
     }
-    if (record.wasClosed()) {
+    if (record.wasClosed() && record.getCurrentState() == ExtraDeposit.Status.DEPOSIT_POSTING_COMPLETED) {
       log.error("Extra deposit dropped after a late confirmation reopened it; nothing is reversed, an operator "
         + "must reconcile it exchangeId={} transferId={} status={}", exchangeId, transferId,
+        record.getCurrentState());
+      return;
+    }
+    if (record.wasClosed()) {
+      log.warn("Extra deposit dropped after a late confirmation reopened it; its deposit Posting's result decides "
+        + "what an operator must reconcile exchangeId={} transferId={} status={}", exchangeId, transferId,
         record.getCurrentState());
       return;
     }
@@ -206,9 +212,22 @@ public class ExchangeCommandHandler {
       return;
     }
     var saved = save(exchange, changes);
+    var record = saved.requireExtraDeposit(transferId);
+    if (outcome == PostingOutcome.REFUSED && record.getCurrentState() == ExtraDeposit.Status.DROPPED) {
+      log.warn("ledger-service refused the deposit Posting of a dropped extra deposit; nothing was posted "
+        + "exchangeId={} transferId={} reference={}", exchangeId, transferId, reference);
+      return;
+    }
     if (outcome == PostingOutcome.REFUSED) {
       log.error("ledger-service refused the extra deposit's Posting; an operator must retry it exchangeId={} "
         + "transferId={} reference={}", exchangeId, transferId, reference);
+      return;
+    }
+    if (record.wasClosed() && record.isReportedDropped()
+      && record.getCurrentState() == ExtraDeposit.Status.DEPOSIT_POSTING_COMPLETED) {
+      log.error("Deposit Posting recorded for a reopened extra deposit whose transfer dropped; nothing is reversed, "
+        + "an operator must reconcile it exchangeId={} transferId={} reference={}", exchangeId, transferId,
+        reference);
       return;
     }
     log.info("Extra deposit Posting applied exchangeId={} transferId={} status={}", exchangeId, transferId,

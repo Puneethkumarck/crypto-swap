@@ -571,7 +571,7 @@ public record ExtraDeposit(
   }
 
   private boolean awaitsScreening() {
-    return isScreened() && getCurrentState() == Status.DEPOSIT_POSTING_COMPLETED;
+    return isScreened() && !wasClosed() && getCurrentState() == Status.DEPOSIT_POSTING_COMPLETED;
   }
 
   public boolean isConfirmed() {
@@ -638,7 +638,8 @@ public record ExtraDeposit(
     var status = getCurrentState();
     var steps = new ArrayList<Function<ExtraDeposit, ExtraDepositChange>>();
     if (status == Status.CONFIRMING && isConfirmed()) {
-      steps.add(deposit -> deposit.changeState(Status.CONFIRMED, UserDetails.SYSTEM_USER, null, clock));
+      steps.add(deposit -> deposit.carriedOutAll().changeState(Status.CONFIRMED, UserDetails.SYSTEM_USER, null,
+        clock));
       steps.add(deposit -> deposit.changeState(Status.DEPOSIT_POSTING_TRIGGERED, UserDetails.SYSTEM_USER, null,
         clock));
       return List.copyOf(steps);
@@ -857,7 +858,7 @@ public record ExtraDeposit(
   }
 
   private boolean closableWhileConfirming(boolean cooldownEnded) {
-    return cooldownEnded && getCurrentState() == Status.CONFIRMING && !isReportedDropped()
+    return cooldownEnded && getCurrentState() == Status.CONFIRMING && !isConfirmed() && !isReportedDropped()
       && pendingOrder().isEmpty();
   }
 

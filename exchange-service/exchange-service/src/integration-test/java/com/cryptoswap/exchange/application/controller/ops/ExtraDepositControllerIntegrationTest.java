@@ -344,6 +344,25 @@ class ExtraDepositControllerIntegrationTest extends RestControllerAbstractTest {
   }
 
   @Test
+  void shouldRetryTheRefusedPostingOfAReopenedRecordAtOnceAndRecordTheAction() throws Exception {
+    // given
+    var refused = exchanges.save(withReopenedExtraDepositPosted(uniqueCooledExchange(), PostingOutcome.REFUSED));
+    var reference = refused.publicId() + ":X" + ExtraDeposit.referenceHashOf(EXTRA_TRANSFER_ID) + ":DEPOSIT:2";
+
+    // when
+    var result = postTo(OpsRoutes.RETRY_EXTRA_DEPOSIT, refused.publicId(), depositIdOf(refused), "reopened-retry-1",
+      objectMapper.writeValueAsString(new ExtraDepositRetryRequest(REASON)));
+
+    // then
+    assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+    assertThat(recordOf(refused).getCurrentState()).isEqualTo(ExtraDeposit.Status.DEPOSIT_POSTING_TRIGGERED);
+    assertThat(postingRequestsNamed(refused, reference)).isEqualTo(1);
+    assertThat(signals(refused)).isZero();
+    assertThat(actionsOn(refused)).extracting(OperatorActionResponse::action)
+      .containsExactly(OperatorActionType.RETRY_EXTRA_DEPOSIT_STEP);
+  }
+
+  @Test
   void shouldRefuseARetryWithNothingToRetry() throws Exception {
     // given
     var posted = exchanges.save(withPostedExtraDeposit(uniquePostedExchange()));

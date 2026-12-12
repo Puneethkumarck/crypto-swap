@@ -39,7 +39,7 @@ The transfer-result and Posting-result consumers SHALL route a result whose refe
 - **THEN** the record is `DEPOSIT_POSTING_FAILED`, it offers a retry, and the refusal is logged at ERROR
 
 ### Requirement: An operator closes an extra deposit without a return
-`POST /ops/v1/exchanges/{exchangeId}/extra-deposits/{depositId}/close` SHALL take an `Idempotency-Key` and a required reason. A record that is posted and has no return in flight SHALL close with the reason. A record in `CONFIRMING` SHALL close with the reason once the Exchange's Deposit Address cooldown has ended, whether or not the address has since been released; the close is carried out by the record's Workflow, which then completes. The `CLOSE_EXTRA_DEPOSIT` operator action SHALL be recorded in the same transaction as the order. The liability stays in `OWED_TO_GUESTS`; a record closed while confirming has none. Any other record SHALL answer 409 `CSW-EXC-0040`: a record in `CONFIRMING` before the cooldown's end or on an Exchange whose cooldown has not started, and a record an operator closed before, reopened by a late confirmation included.
+`POST /ops/v1/exchanges/{exchangeId}/extra-deposits/{depositId}/close` SHALL take an `Idempotency-Key` and a required reason. A record that is posted and has no return in flight SHALL close with the reason. A record in `CONFIRMING` that has not reached its confirmations SHALL close with the reason once the Exchange's Deposit Address cooldown has ended, whether or not the address has since been released; the close is carried out by the record's Workflow, which then completes. If the transfer reaches its confirmations before the Workflow carries the close out, the close lapses and the record is posted as any other. The `CLOSE_EXTRA_DEPOSIT` operator action SHALL be recorded in the same transaction as the order. The liability stays in `OWED_TO_GUESTS`; a record closed while confirming has none. Any other record SHALL answer 409 `CSW-EXC-0040`: a record in `CONFIRMING` before the cooldown's end, on an Exchange whose cooldown has not started, or once it has its confirmations, and a record an operator closed before, reopened by a late confirmation included.
 
 #### Scenario: Closed by an operator
 - **WHEN** an operator closes a posted record with a reason
@@ -52,6 +52,10 @@ The transfer-result and Posting-result consumers SHALL route a result whose refe
 #### Scenario: Closed while confirming before the cooldown's end
 - **WHEN** an operator closes a record in `CONFIRMING` of an Exchange whose cooldown has started and not ended
 - **THEN** the answer is 409 `CSW-EXC-0040`, nothing is published, and no operator action is recorded
+
+#### Scenario: Confirmed before the close is carried out
+- **WHEN** a record's transfer reaches its confirmations after an operator's close of it in `CONFIRMING` was accepted and before its Workflow carried it out
+- **THEN** the close lapses, the deposit Posting is requested, and the record takes a return or a close once posted
 
 #### Scenario: Closed while confirming before the cooldown starts
 - **WHEN** an operator closes a record in `CONFIRMING` of an Exchange still in progress, whose cooldown has not started
