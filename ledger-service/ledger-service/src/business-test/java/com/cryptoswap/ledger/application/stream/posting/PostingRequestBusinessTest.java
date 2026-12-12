@@ -4,6 +4,7 @@ import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.postingRequestedEventBuilder;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.unassignedPostingRequestedEventBuilder;
+import static com.cryptoswap.ledger.api.model.PostingFixtures.writeOffPostingRequestedEventBuilder;
 import static com.cryptoswap.ledger.test.kafka.LedgerTopics.POSTING_REQUESTS;
 import static com.cryptoswap.ledger.test.kafka.LedgerTopics.POSTING_REQUESTS_DLQ;
 import static com.cryptoswap.ledger.test.kafka.LedgerTopics.POSTING_RESULTS;
@@ -83,6 +84,28 @@ class PostingRequestBusinessTest extends BusinessTest {
       .containsExactly(new PostingProcessedEvent(null, address, request.reference(), PostingOutcome.POSTED,
         UUID.randomUUID(), null));
     assertThat(owedToUnknownSendersInEth()).isEqualByComparingTo(owedBefore.add(new BigDecimal("0.5")));
+  }
+
+  @Test
+  void shouldPostAWriteOffToLossesAndReportIt() {
+    // given
+    var exchangeId = UUID.randomUUID();
+    var request = writeOffPostingRequestedEventBuilder().exchangeId(exchangeId)
+      .reference(UUID.randomUUID() + ":WRITE_OFF_POSTING_TRIGGERED")
+      .build();
+
+    // when
+    publish(request);
+
+    // then
+    var result = awaitResults(exchangeId, 1).getFirst();
+    var postings = client.findPostingsOfExchange(exchangeId, 0, 20);
+    assertThat(result).isEqualTo(new PostingProcessedEvent(exchangeId, null, request.reference(),
+      PostingOutcome.POSTED, postings.items().getFirst().postingId(), null));
+    assertThat(postings.items().getFirst().entries()).containsExactly(
+      debit(Account.LOSSES, Asset.BTC, "0.01000000"), credit(Account.CUSTODY, Asset.BTC, "0.01000000"));
+    assertThat(client.findBalances(Account.LOSSES, Asset.BTC)).extracting(balance -> balance.balance())
+      .containsExactly(new BigDecimal("0.01000000"));
   }
 
   @Test

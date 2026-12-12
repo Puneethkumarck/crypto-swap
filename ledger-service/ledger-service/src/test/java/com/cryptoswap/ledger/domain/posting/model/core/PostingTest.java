@@ -7,6 +7,7 @@ import static com.cryptoswap.ledger.test.fixtures.PostingFixtures.credit;
 import static com.cryptoswap.ledger.test.fixtures.PostingFixtures.debit;
 import static com.cryptoswap.ledger.test.fixtures.PostingFixtures.postingRequestBuilder;
 import static com.cryptoswap.ledger.test.fixtures.PostingFixtures.unassignedPostingRequestBuilder;
+import static com.cryptoswap.ledger.test.fixtures.PostingFixtures.writeOffPostingRequestBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -23,6 +24,18 @@ class PostingTest {
   void shouldAcceptADepositThatBalances() {
     // given
     var request = postingRequestBuilder().build();
+
+    // when
+    var actual = Posting.refusalReasonOf(request);
+
+    // then
+    assertThat(actual).isEmpty();
+  }
+
+  @Test
+  void shouldAcceptAWriteOffThatDebitsLossesAndCreditsCustody() {
+    // given
+    var request = writeOffPostingRequestBuilder().build();
 
     // when
     var actual = Posting.refusalReasonOf(request);

@@ -32,4 +32,4 @@ Every entry of a Posting SHALL name one of these accounts.
 
 #### Scenario: Loss written off
 - **WHEN** a Posting request debits `LOSSES` 0.01 BTC and credits `CUSTODY` 0.01 BTC, and balances are read
-- **THEN** it is posted, its result is published with outcome `POSTED`, and `LOSSES` in BTC is `0.010000000000000000`
+- **THEN** it is posted, its result is published with outcome `POSTED`, and `LOSSES` in BTC is `0.01000000`

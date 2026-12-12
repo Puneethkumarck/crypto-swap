@@ -50,6 +50,14 @@ public final class PostingFixtures {
         credit(Account.OWED_TO_UNKNOWN_SENDERS, Asset.BTC, "0.5")));
   }
 
+  public static PostingRequestBuilder writeOffPostingRequestBuilder() {
+    return postingRequest()
+      .exchangeId(SOME_EXCHANGE_ID)
+      .reference("write-off:" + SOME_EXCHANGE_ID)
+      .description("Deposit dropped after its return was sent")
+      .entries(List.of(debit(Account.LOSSES, Asset.BTC, "0.01"), credit(Account.CUSTODY, Asset.BTC, "0.01")));
+  }
+
   public static Posting postingOf(PostingRequest request) {
     return Posting.createNew(request, SOME_TIME);
   }
