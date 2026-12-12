@@ -717,6 +717,114 @@ class ExchangeWorkflowHistoryRecorder {
     assertThat(history).isNotEmptyFile();
   }
 
+  @Test
+  void shouldRecordAScreenedReturnFailedThenScreenedAgainAndSent() throws IOException {
+    // given
+    var firstScreening = refundScreeningReference(EXCHANGE_ID, 1);
+    var secondScreening = refundScreeningReference(EXCHANGE_ID, 2);
+    var returnReference = EXCHANGE_ID + ":VENUE_RETURN_TRIGGERED";
+    var secondAttempt = returnReference + ":2";
+    var returnPosting = EXCHANGE_ID + ":VENUE_RETURN_POSTING_TRIGGERED";
+    var notReturned = new PayoutSignal(returnReference, PayoutOutcome.FAILED, Asset.BTC, new BigDecimal("0.5"), null,
+      null, null, "refused");
+    var returned = new PayoutSignal(secondAttempt, PayoutOutcome.COMPLETED, Asset.BTC, new BigDecimal("0.5"),
+      "b6ae22b3aa844210a7041aee7589627c", SOME_SWEEP_HASH, new BigDecimal("0.00002"), null);
+    orderTheReturnOnAFailedOrder();
+    given(refundScreening.requestVenueReturnScreening(EXCHANGE_ID)).willReturn(
+      RefundScreeningStart.screening(new ResultWait(firstScreening, Duration.ofMinutes(30))),
+      RefundScreeningStart.screening(new ResultWait(secondScreening, Duration.ofMinutes(30))));
+    given(refundScreening.applyRefundScreening(EXCHANGE_ID, firstScreening, ScreeningDecision.PROCEED))
+      .willReturn(RefundScreeningEnd.refundRequested(new ResultWait(returnReference, Duration.ofHours(2))));
+    given(refundScreening.applyRefundScreening(EXCHANGE_ID, secondScreening, ScreeningDecision.PROCEED))
+      .willReturn(RefundScreeningEnd.refundRequested(new ResultWait(secondAttempt, Duration.ofHours(2))));
+    given(returns.applyVenueReturn(EXCHANGE_ID, notReturned)).willReturn(PayoutOutcome.FAILED);
+    given(returns.applyVenueReturn(EXCHANGE_ID, returned)).willReturn(PayoutOutcome.COMPLETED);
+    given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.VENUE_RETURN_FAILED)).willReturn(Recovery.restarted());
+    given(returns.requestVenueReturnPosting(EXCHANGE_ID)).willReturn(new ResultWait(returnPosting,
+      POSTING_TIMEOUT));
+    start();
+    given(cooldown.startCooldown(EXCHANGE_ID)).willReturn(now());
+    reachAFailedOrder();
+    workflow().recoveryOrdered();
+    await().atMost(PATIENCE)
+      .untilAsserted(() -> then(refundScreening).should().requestVenueReturnScreening(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
+    workflow().addressScreened(new AddressScreeningSignal(firstScreening, ScreeningDecision.PROCEED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(refundScreening).should().applyRefundScreening(EXCHANGE_ID,
+      firstScreening, ScreeningDecision.PROCEED));
+    awaitTheWorkflowAtRest();
+    workflow().payoutSettled(notReturned);
+    await().atMost(PATIENCE).untilAsserted(() -> then(returns).should().applyVenueReturn(EXCHANGE_ID, notReturned));
+    awaitTheWorkflowAtRest();
+    workflow().recoveryOrdered();
+    await().atMost(PATIENCE)
+      .untilAsserted(() -> then(refundScreening).should(times(2)).requestVenueReturnScreening(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
+    workflow().addressScreened(new AddressScreeningSignal(secondScreening, ScreeningDecision.PROCEED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(refundScreening).should().applyRefundScreening(EXCHANGE_ID,
+      secondScreening, ScreeningDecision.PROCEED));
+    awaitTheWorkflowAtRest();
+    workflow().payoutSettled(returned);
+    workflow().depositPosted(new PostingSignal(returnPosting, PostingOutcome.POSTED));
+    client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+    // when
+    var history = write("screened-return-failed-then-screened-again.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
+  void shouldRecordAReturnScreeningRefusedThenAnOperatorsAddressSent() throws IOException {
+    // given
+    var firstScreening = refundScreeningReference(EXCHANGE_ID, 1);
+    var secondScreening = refundScreeningReference(EXCHANGE_ID, 2);
+    var returnReference = EXCHANGE_ID + ":VENUE_RETURN_TRIGGERED";
+    var returnPosting = EXCHANGE_ID + ":VENUE_RETURN_POSTING_TRIGGERED";
+    var returned = new PayoutSignal(returnReference, PayoutOutcome.COMPLETED, Asset.BTC, new BigDecimal("0.5"),
+      "b6ae22b3aa844210a7041aee7589627c", SOME_SWEEP_HASH, new BigDecimal("0.00002"), null);
+    orderTheReturnOnAFailedOrder();
+    given(refundScreening.requestVenueReturnScreening(EXCHANGE_ID)).willReturn(
+      RefundScreeningStart.screening(new ResultWait(firstScreening, Duration.ofMinutes(30))),
+      RefundScreeningStart.screening(new ResultWait(secondScreening, Duration.ofMinutes(30))));
+    given(refundScreening.applyRefundScreening(EXCHANGE_ID, firstScreening, ScreeningDecision.REFUSE))
+      .willReturn(RefundScreeningEnd.stopped());
+    given(refundScreening.applyRefundScreening(EXCHANGE_ID, secondScreening, ScreeningDecision.PROCEED))
+      .willReturn(RefundScreeningEnd.refundRequested(new ResultWait(returnReference, Duration.ofHours(2))));
+    given(returns.applyVenueReturn(EXCHANGE_ID, returned)).willReturn(PayoutOutcome.COMPLETED);
+    given(returns.requestVenueReturnPosting(EXCHANGE_ID)).willReturn(new ResultWait(returnPosting,
+      POSTING_TIMEOUT));
+    start();
+    given(cooldown.startCooldown(EXCHANGE_ID)).willReturn(now());
+    reachAFailedOrder();
+    workflow().recoveryOrdered();
+    await().atMost(PATIENCE)
+      .untilAsserted(() -> then(refundScreening).should().requestVenueReturnScreening(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
+    workflow().addressScreened(new AddressScreeningSignal(firstScreening, ScreeningDecision.REFUSE));
+    await().atMost(PATIENCE).untilAsserted(() -> then(refundScreening).should().applyRefundScreening(EXCHANGE_ID,
+      firstScreening, ScreeningDecision.REFUSE));
+    awaitTheWorkflowAtRest();
+    workflow().refundAddressGiven();
+    await().atMost(PATIENCE)
+      .untilAsserted(() -> then(refundScreening).should(times(2)).requestVenueReturnScreening(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
+    workflow().addressScreened(new AddressScreeningSignal(secondScreening, ScreeningDecision.PROCEED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(refundScreening).should().applyRefundScreening(EXCHANGE_ID,
+      secondScreening, ScreeningDecision.PROCEED));
+    awaitTheWorkflowAtRest();
+    workflow().payoutSettled(returned);
+    workflow().depositPosted(new PostingSignal(returnPosting, PostingOutcome.POSTED));
+    client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+    // when
+    var history = write("return-screening-refused-then-operators-address-sent.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
   private void orderTheReturnOnAFailedOrder() {
     given(venueOrders.requestVenueOrder(EXCHANGE_ID, 1)).willReturn(new ResultWait(VENUE_ORDER_REFERENCE,
       Duration.ofMinutes(30)));

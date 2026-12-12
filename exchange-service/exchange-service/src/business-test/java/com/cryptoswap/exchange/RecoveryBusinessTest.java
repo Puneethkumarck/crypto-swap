@@ -272,13 +272,18 @@ class RecoveryBusinessTest extends BusinessTest {
       REFUND_ADDRESS_REQUEST);
     awaitRefund(created, ExchangeStatus.REFUND_PENDING, new RefundResponse(RefundState.ADDRESS_HELD, null, null));
 
-    helper.publishRefundAddressCleared(created);
-
     // when
     var actual = order(created, "business-return-release", RecoveryAction.RETURN);
 
     // then
     assertThat(actual.statusCode()).as(actual.body()).isEqualTo(200);
+    assertThat(addressScreeningTopic.await(keyedBy(created), 1, PATIENCE))
+      .extracting(record -> objectMapper.readValue(record.value(), AddressScreeningRequest.class))
+      .containsExactly(addressScreeningRequest(created.exchangeId(), refundScreeningReference(created.exchangeId(),
+        1), com.cryptoswap.exchange.domain.common.model.Asset.BTC, SOME_REFUND_ADDRESS));
+    var withdrawnBeforeTheDecision = withdrawTopic.readToEnd(keyedBy(created));
+    helper.publishRefundAddressCleared(created);
+    assertThat(withdrawnBeforeTheDecision).isEmpty();
     assertThat(withdrawalsOf(created, 1)).containsExactly(new WithdrawCommand(created.exchangeId(),
       returnReference(created), com.cryptoswap.venue.api.model.Asset.BTC, new BigDecimal("0.5"), SOME_REFUND_ADDRESS));
   }
