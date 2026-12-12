@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPosted;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPosted;
+import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffPosted;
 import com.cryptoswap.ledger.api.model.PostingProcessedEvent;
 import com.cryptoswap.ledger.api.model.RefusalReason;
 import java.util.UUID;
@@ -135,5 +136,21 @@ class PostingResultMapperTest {
     assertThatThrownBy(() -> mapper.toUnassigned(result))
       .isInstanceOf(NullPointerException.class)
       .hasMessage("A Posting result has no outcome");
+  }
+
+  @ParameterizedTest
+  @CsvSource({"POSTED,POSTED", "REFUSED,REFUSED"})
+  void shouldMapAWriteOffsResultUnderEitherKey(com.cryptoswap.ledger.api.model.PostingOutcome outcome,
+    PostingOutcome expected) {
+    // given
+    var reference = "7d1f4b2e-9c3a-4e6b-8f05-2a7c9e1d4b63:WRITE_OFF_POSTING_TRIGGERED";
+    var result = new PostingProcessedEvent(SOME_EXCHANGE_ID, UNASSIGNED_ADDRESS, reference, outcome,
+      UUID.randomUUID(), null);
+
+    // when
+    var actual = mapper.toWriteOff(result);
+
+    // then
+    assertThat(actual).isEqualTo(new WriteOffPosted(SOME_EXCHANGE_ID, UNASSIGNED_ADDRESS, reference, expected));
   }
 }

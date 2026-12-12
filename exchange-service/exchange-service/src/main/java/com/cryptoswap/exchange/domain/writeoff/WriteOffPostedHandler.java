@@ -31,7 +31,8 @@ public class WriteOffPostedHandler implements EventHandler<WriteOffPosted> {
         writeOff.publicId(), event.reference(), from);
       return;
     }
-    var changed = writeOffs.save(writeOff.posted(event.outcome(), clock).writeOff());
+    var changed = writeOff.posted(event.outcome(), clock).writeOff();
+    writeOffs.save(changed);
     if (event.outcome() == PostingOutcome.REFUSED) {
       log.error("ledger-service refused a write-off's Posting, it waits for an operator's retry publicId={} "
         + "reference={}", writeOff.publicId(), event.reference());

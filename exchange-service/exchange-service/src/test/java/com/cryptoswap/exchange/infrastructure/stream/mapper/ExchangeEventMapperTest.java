@@ -76,6 +76,11 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.placeOrde
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.secondOrderingExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.settled;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderPosting;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.APPROVAL;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.WRITE_OFF_DEPOSIT_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.WRITE_OFF_REASON;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.pendingWriteOff;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.pendingWriteOffOfADepositNoExchangeHolds;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.postingRequestedEventBuilder;
@@ -112,6 +117,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnRequested
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
+import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffPostingRequested;
 import com.cryptoswap.ledger.api.model.Account;
 import com.cryptoswap.ledger.api.model.PostingEntry;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
@@ -831,5 +837,54 @@ class ExchangeEventMapperTest {
       PostingEntry::amount).containsExactly(
         tuple(Account.OWED_TO_GUESTS, Side.DEBIT, new BigDecimal("0.00000001")),
         tuple(Account.MARGIN, Side.CREDIT, new BigDecimal("0.00000001")));
+  }
+
+  @Nested
+  class WriteOffTests {
+
+    private static final com.cryptoswap.ledger.api.model.Asset LEDGER_BTC = com.cryptoswap.ledger.api.model.Asset.BTC;
+    private static final List<PostingEntry> ENTRIES = List.of(
+      new PostingEntry(Account.LOSSES, Side.DEBIT, LEDGER_BTC, new BigDecimal("0.01")),
+      new PostingEntry(Account.CUSTODY, Side.CREDIT, LEDGER_BTC, new BigDecimal("0.01")));
+
+    @Test
+    void shouldMapAnApprovedWriteOffToAPostingDebitingLossesForItsExchange() {
+      // given
+      var pending = pendingWriteOff();
+      var event = (WriteOffPostingRequested) Objects.requireNonNull(
+        pending.ordered(APPROVAL, SOME_ACTION_CLOCK).event());
+      var expected = PostingRequestedEvent.builder()
+        .exchangeId(SOME_EXCHANGE_ID)
+        .reference(pending.publicId() + ":WRITE_OFF_POSTING_TRIGGERED")
+        .description(WRITE_OFF_REASON)
+        .entries(ENTRIES)
+        .build();
+
+      // when
+      var actual = MAPPER.toPostingRequest(event);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldMapAWriteOffOfADepositNoExchangeHoldsToAPostingUnderItsAddress() {
+      // given
+      var pending = pendingWriteOffOfADepositNoExchangeHolds();
+      var event = (WriteOffPostingRequested) Objects.requireNonNull(
+        pending.ordered(APPROVAL, SOME_ACTION_CLOCK).event());
+      var expected = PostingRequestedEvent.builder()
+        .depositAddress(WRITE_OFF_DEPOSIT_ADDRESS)
+        .reference(pending.publicId() + ":WRITE_OFF_POSTING_TRIGGERED")
+        .description(WRITE_OFF_REASON)
+        .entries(ENTRIES)
+        .build();
+
+      // when
+      var actual = MAPPER.toPostingRequest(event);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
   }
 }

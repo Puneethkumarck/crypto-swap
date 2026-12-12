@@ -66,6 +66,10 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.btc;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.eth;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.placeOrderCommand;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderPosting;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.APPROVAL;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.WRITE_OFF_DEPOSIT_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.pendingWriteOff;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.pendingWriteOffOfADepositNoExchangeHolds;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -103,6 +107,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnRequested
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
+import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffPostingRequested;
 import com.cryptoswap.exchange.infrastructure.stream.mapper.ExchangeEventMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.ApprovalSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
@@ -486,5 +491,31 @@ class OutboxEventPublisherTest {
 
   private static PostingEntry btcEntry(Account account, Side side, String amount) {
     return new PostingEntry(account, side, com.cryptoswap.ledger.api.model.Asset.BTC, new BigDecimal(amount));
+  }
+
+  @Test
+  void shouldAskLedgerServiceForAWriteOffsPostingKeyedByItsExchange() {
+    // given
+    var event = (WriteOffPostingRequested) Objects.requireNonNull(
+      pendingWriteOff().ordered(APPROVAL, SOME_ACTION_CLOCK).event());
+
+    // when
+    publisher.publish(event);
+
+    // then
+    then(outbox).should().schedule(MAPPER.toPostingRequest(event), SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldAskLedgerServiceForAWriteOffsPostingKeyedByItsDepositAddressWhenNoExchangeHoldsIt() {
+    // given
+    var event = (WriteOffPostingRequested) Objects.requireNonNull(
+      pendingWriteOffOfADepositNoExchangeHolds().ordered(APPROVAL, SOME_ACTION_CLOCK).event());
+
+    // when
+    publisher.publish(event);
+
+    // then
+    then(outbox).should().schedule(MAPPER.toPostingRequest(event), WRITE_OFF_DEPOSIT_ADDRESS);
   }
 }
