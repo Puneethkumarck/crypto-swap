@@ -18,6 +18,8 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_OPERATOR
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.uniqueRefundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.uniqueRefundUnavailableExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.uniqueRefundingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.uniqueRefundScreeningExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.uniqueRefundScreeningStoppedExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -135,6 +137,22 @@ class OperatorRefundAddressControllerIntegrationTest extends RestControllerAbstr
       assertThat(responseReader.read(result, OpsExchangeResponse.class)).usingRecursiveComparison()
         .isEqualTo(exchangeResponseOf(pending.setRefundAddress(order("op-refund-pending")).exchange()));
       assertThat(refundAddressSignals(pending)).isEqualTo(1);
+    }
+
+    @Test
+    void shouldPutTheAddressOnFileOfAnExchangeWhoseRefundScreeningStopped() throws Exception {
+      // given
+      var stopped = exchanges.save(uniqueRefundScreeningStoppedExchange());
+      validAddress();
+
+      // when
+      var result = setRefundAddress(stopped.publicId(), "op-refund-screening-stopped", OTHER_REFUND_ADDRESS);
+
+      // then
+      assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+      assertThat(responseReader.read(result, OpsExchangeResponse.class)).usingRecursiveComparison()
+        .isEqualTo(exchangeResponseOf(stopped.setRefundAddress(order("op-refund-screening-stopped")).exchange()));
+      assertThat(refundAddressSignals(stopped)).isEqualTo(1);
     }
 
     @Test
@@ -456,6 +474,7 @@ class OperatorRefundAddressControllerIntegrationTest extends RestControllerAbstr
       new IdempotencyKey(UUID.randomUUID())).exchange();
     return Stream.of(
       Arguments.of("REFUND_TRIGGERED", uniqueRefundingExchange()),
+      Arguments.of("REFUND_SCREENING_TRIGGERED", uniqueRefundScreeningExchange()),
       Arguments.of("REFUND_UNAVAILABLE", uniqueRefundUnavailableExchange()),
       Arguments.of("Finished", uniqueFinishedExchange()),
       Arguments.of("Refund Pending with the Guest's address", given),

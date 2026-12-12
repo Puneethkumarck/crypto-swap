@@ -7,6 +7,7 @@ import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.unique
 import static com.cryptoswap.exchange.test.fixtures.DepositNotificationFixtures.depositDroppedNotification;
 import static com.cryptoswap.exchange.test.fixtures.DepositNotificationFixtures.depositNotification;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.depositReceivedPosting;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refundScreeningReference;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.depositScreeningDecision;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
@@ -19,6 +20,7 @@ import static com.cryptoswap.venue.api.model.DepositWatchContractFixtures.credit
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.cryptoswap.compliance.api.model.AddressScreeningDecision;
 import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.compliance.api.model.DepositScreeningDecision;
 import com.cryptoswap.custody.api.model.AssetCode;
@@ -112,6 +114,16 @@ public class ExchangeBusinessTestHelper {
   public void publishDecision(ExchangeResponse created, String reference, Decision decision) {
     otherServices.send(context.screeningResults(), created.exchangeId().toString(),
       objectMapper.writeValueAsString(new DepositScreeningDecision(created.exchangeId(), reference, decision)));
+  }
+
+  public void publishRefundAddressCleared(ExchangeResponse created) {
+    publishRefundAddressDecision(created, 1, Decision.PROCEED);
+  }
+
+  public void publishRefundAddressDecision(ExchangeResponse created, int number, Decision decision) {
+    otherServices.send(context.addressScreeningResults(), created.exchangeId().toString(),
+      objectMapper.writeValueAsString(new AddressScreeningDecision(created.exchangeId(),
+        refundScreeningReference(created.exchangeId(), number), decision)));
   }
 
   public void publishSweepCompleted(ExchangeResponse created) {

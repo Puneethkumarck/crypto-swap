@@ -110,6 +110,7 @@ class ExchangeReviewBusinessTest extends BusinessTest {
   void shouldRefundAHeldDepositToTheRefundAddressOnceAnOperatorRefusesIt() throws Exception {
     // given
     var created = held();
+    helper.publishRefundAddressCleared(created);
     custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.0001")));
     recordedInCompliance(created, "business-refund-1", ReviewOutcome.REFUND);
 

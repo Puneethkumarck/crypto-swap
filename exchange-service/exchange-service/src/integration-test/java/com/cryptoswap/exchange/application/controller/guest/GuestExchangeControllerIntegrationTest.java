@@ -56,6 +56,8 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refunded;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.uniqueRefundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.uniqueRefundUnavailableExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.uniqueRefundingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.uniqueRefundScreeningExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.uniqueRefundScreeningStoppedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screened;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.uniqueScreeningExchange;
@@ -959,6 +961,34 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       assertThat(responseReader.read(result, ExchangeResponse.class)).isEqualTo(refundExchangeResponse(
         missing.publicId(), missing.depositDeadline(), SOME_TRANSACTION_HASH, ExchangeStatus.REFUND_PENDING,
         refundResponse(RefundState.NO_REFUND_ADDRESS), false));
+    }
+
+    @Test
+    void shouldAnswerRefundPendingWhileTheRefundAddressIsScreened() throws Exception {
+      // given
+      var screening = exchanges.save(uniqueRefundScreeningExchange());
+
+      // when
+      var result = mockMvc.perform(get(GuestRoutes.EXCHANGE, screening.publicId())).andReturn();
+
+      // then
+      assertThat(responseReader.read(result, ExchangeResponse.class)).isEqualTo(refundExchangeResponse(
+        screening.publicId(), screening.depositDeadline(), SOME_TRANSACTION_HASH, ExchangeStatus.REFUND_PENDING,
+        refundResponse(RefundState.REFUNDING), false));
+    }
+
+    @Test
+    void shouldAnswerDelayedWhileAStoppedRefundScreeningWaitsForAnOperator() throws Exception {
+      // given
+      var stopped = exchanges.save(uniqueRefundScreeningStoppedExchange());
+
+      // when
+      var result = mockMvc.perform(get(GuestRoutes.EXCHANGE, stopped.publicId())).andReturn();
+
+      // then
+      assertThat(responseReader.read(result, ExchangeResponse.class)).isEqualTo(refundExchangeResponse(
+        stopped.publicId(), stopped.depositDeadline(), SOME_TRANSACTION_HASH, ExchangeStatus.REFUND_PENDING,
+        refundResponse(RefundState.REFUNDING), true));
     }
 
     @Test

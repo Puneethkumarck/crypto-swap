@@ -72,6 +72,16 @@ public final class RefundScreeningFixtures {
     return refundScreeningEntered(screenedExchange()).getLast().exchange();
   }
 
+  public static Exchange uniqueRefundScreeningExchange() {
+    var screened = ScreeningFixtures.screened(ScreeningFixtures.uniqueScreeningExchange(), ScreeningDecision.PROCEED)
+      .getLast().exchange();
+    return refundScreeningEntered(screened).getLast().exchange();
+  }
+
+  public static Exchange uniqueRefundScreeningStoppedExchange() {
+    return refundScreeningDecided(uniqueRefundScreeningExchange(), ScreeningDecision.REFUSE).getLast().exchange();
+  }
+
   public static Exchange refundScreeningCompletedExchange() {
     var screening = refundScreeningExchange();
     var reference = Objects.requireNonNull(screening.refundScreening()).reference();

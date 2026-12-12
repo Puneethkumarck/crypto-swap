@@ -32,7 +32,7 @@
 
 ## 5. The decision reaches the Workflow
 
-- [ ] 5.1 Add the `addressScreened` signal (`AddressScreeningSignal`), `ExchangeWorkflowSignals.addressScreened`, `AddressScreenedHandler`, and the consumer `addressScreeningResult` with its mapper, its `-dlq` dead letters and its configuration. Verify with the handler's unit test, the mapper's unit test and `AddressScreeningResultConsumerIntegrationTest` (relayed; malformed dead-lettered).
+- [x] 5.1 Add the `addressScreened` signal (`AddressScreeningSignal`), `ExchangeWorkflowSignals.addressScreened`, `AddressScreenedHandler`, and the consumer `addressScreeningResult` with its mapper, its `-dlq` dead letters and its configuration. Verify with the handler's unit test, the mapper's unit test and `AddressScreeningResultConsumerIntegrationTest` (relayed; malformed dead-lettered).
 
 ## 6. The Workflow screens before every refund send
 
@@ -42,7 +42,7 @@
 
 ## 7. Operator routes and end-to-end
 
-- [ ] 7.1 Prove the Ops routes in the new Stages:
+- [x] 7.1 Prove the Ops routes in the new Stages:
   - the refund address route answers 200 in `REFUND_SCREENING_FAILED` and 409 in `REFUND_SCREENING_TRIGGERED`;
   - the recovery route offers `RETRY` in `REFUND_SCREENING_FAILED`;
   - the guest read answers `REFUND_PENDING`, with `delayed` set in the stop.

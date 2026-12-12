@@ -422,6 +422,7 @@ class ExchangeRefundBusinessTest extends BusinessTest {
     postingTopic.await(keyedBy(created), 1, PATIENCE);
     helper.publishPosted(created);
     screeningTopic.await(keyedBy(created), 1, PATIENCE);
+    helper.publishRefundAddressCleared(created);
     return created;
   }
 

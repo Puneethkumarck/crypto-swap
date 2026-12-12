@@ -174,6 +174,7 @@ class RecoveryBusinessTest extends BusinessTest {
     // given
     custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.0001")));
     var created = helper.createdWithRunningWorkflow();
+    helper.publishRefundAddressCleared(created);
     helper.publishDeposit(created, 2);
     postingTopic.await(keyedBy(created), 1, PATIENCE);
     helper.publishPosted(created);
