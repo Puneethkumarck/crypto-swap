@@ -35,4 +35,6 @@ public interface ExchangeWorkflowSignals {
   void reviewDecided(UUID exchangeId);
 
   void recoveryOrdered(UUID exchangeId);
+
+  void shortfallSettled(UUID exchangeId, String origin, boolean posted);
 }

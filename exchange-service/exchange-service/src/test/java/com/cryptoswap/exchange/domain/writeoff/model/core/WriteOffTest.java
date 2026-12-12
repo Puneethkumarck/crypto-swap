@@ -20,6 +20,7 @@ import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.WRITE_OFF_O
 import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.WRITE_OFF_REASON;
 import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.approvedWriteOff;
 import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.firstReference;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.pendingShortfallWriteOff;
 import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.pendingWriteOff;
 import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.pendingWriteOffOfADepositNoExchangeHolds;
 import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.postedWriteOff;
@@ -42,6 +43,7 @@ import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
 import com.cryptoswap.exchange.domain.statemachine.StateMachine;
 import com.cryptoswap.exchange.domain.writeoff.model.WriteOffChangeResult;
+import com.cryptoswap.exchange.domain.writeoff.model.events.ShortfallWriteOffSettled;
 import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffPostingRequested;
 import java.util.ArrayList;
 import java.util.List;
@@ -54,6 +56,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class WriteOffTest {
 
@@ -397,6 +400,61 @@ class WriteOffTest {
 
       // then
       assertThat(actual).containsExactly(true, false, false, false);
+    }
+  }
+
+  @Nested
+  class Shortfalls {
+
+    private static final String SHORTFALL_ORIGIN = SOME_EXCHANGE_ID + ":VENUE_RETURN_SHORTFALL";
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", ":2"})
+    void shouldTellTheExchangeItsShortfallIsPosted(String number) {
+      // given
+      var approved = approvedWriteOff(pendingShortfallWriteOff(SHORTFALL_ORIGIN + number));
+
+      // when
+      var actual = approved.posted(PostingOutcome.POSTED, SOME_DROP_CLOCK).event();
+
+      // then
+      assertThat(actual).isEqualTo(new ShortfallWriteOffSettled(approved.publicId(), SOME_EXCHANGE_ID,
+        SHORTFALL_ORIGIN + number, true));
+    }
+
+    @Test
+    void shouldTellTheExchangeItsShortfallIsRejected() {
+      // given
+      var pending = pendingShortfallWriteOff(SHORTFALL_ORIGIN);
+
+      // when
+      var actual = pending.ordered(REJECTION, SOME_ACTION_CLOCK).event();
+
+      // then
+      assertThat(actual).isEqualTo(new ShortfallWriteOffSettled(pending.publicId(), SOME_EXCHANGE_ID,
+        SHORTFALL_ORIGIN, false));
+    }
+
+    @Test
+    void shouldTellTheExchangeNothingWhenItsShortfallsPostingIsRefused() {
+      // given
+      var approved = approvedWriteOff(pendingShortfallWriteOff(SHORTFALL_ORIGIN));
+
+      // when
+      var actual = approved.posted(PostingOutcome.REFUSED, SOME_DROP_CLOCK).event();
+
+      // then
+      assertThat(actual).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"X0123456789:DROPPED", "VENUE_RETURN_SHORTFALL:0", "VENUE_RETURN_SHORTFALLS"})
+    void shouldTakeOnlyAShortfallsOriginAsOne(String suffix) {
+      // when
+      var actual = pendingShortfallWriteOff(SOME_EXCHANGE_ID + ":" + suffix).settlesAShortfall();
+
+      // then
+      assertThat(actual).isFalse();
     }
   }
 

@@ -122,6 +122,13 @@ class TemporalExchangeWorkflowSignals implements ExchangeWorkflowSignals {
       "an operator must carry out the order");
   }
 
+  @Override
+  public void shortfallSettled(UUID exchangeId, String origin, boolean posted) {
+    signal(exchangeId, workflow -> workflow.shortfallSettled(new ShortfallSignal(origin, posted)),
+      "Shortfall write-off settled origin=%s posted=%s".formatted(origin, posted),
+      "an operator must carry on the return");
+  }
+
   private void signal(UUID exchangeId, Consumer<ExchangeWorkflow> signal, String what) {
     signal(exchangeId, signal, what, null);
   }

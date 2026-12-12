@@ -32,6 +32,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnSurplusPo
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
+import com.cryptoswap.exchange.domain.writeoff.model.events.ShortfallWriteOffSettled;
 import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffDue;
 import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffPostingRequested;
 import com.cryptoswap.exchange.infrastructure.stream.mapper.ExchangeEventMapper;
@@ -41,6 +42,7 @@ import com.cryptoswap.exchange.infrastructure.workflow.ExtraDepositSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.RecoverySignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.RefundAddressSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ReviewSignalEntry;
+import com.cryptoswap.exchange.infrastructure.workflow.ShortfallSignalEntry;
 import io.namastack.outbox.Outbox;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -123,6 +125,8 @@ class OutboxEventPublisher implements EventPublisher<StateChangedEvent> {
         requested.publicId().toString());
       case WriteOffPostingRequested requested -> outbox.schedule(mapper.toPostingRequest(requested), requested.key());
       case WriteOffDue due -> outbox.schedule(WriteOffDueEntry.of(due.writeOff()), due.key());
+      case ShortfallWriteOffSettled settled -> outbox.schedule(new ShortfallSignalEntry(settled.exchangeId(),
+        settled.origin(), settled.posted()), settled.exchangeId().toString());
       default -> throw new IllegalArgumentException("No outbox entry for " + event.getClass().getSimpleName());
     }
   }

@@ -10,6 +10,7 @@ import com.cryptoswap.exchange.infrastructure.workflow.ExtraDepositSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.RecoverySignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.RefundAddressSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ReviewSignalEntry;
+import com.cryptoswap.exchange.infrastructure.workflow.ShortfallSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.TemporalWorkflowStarter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.namastack.outbox.annotation.OutboxFallbackHandler;
@@ -72,6 +73,10 @@ class ExchangeOutboxHandler {
     }
     if (payload instanceof RecoverySignalEntry ordered) {
       workflowSignals.recoveryOrdered(ordered.exchangeId());
+      return;
+    }
+    if (payload instanceof ShortfallSignalEntry settled) {
+      workflowSignals.shortfallSettled(settled.exchangeId(), settled.origin(), settled.posted());
       return;
     }
     send(payload, metadata.getKey());

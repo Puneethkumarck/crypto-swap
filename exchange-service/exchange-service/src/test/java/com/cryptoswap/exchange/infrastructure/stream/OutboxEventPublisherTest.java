@@ -120,6 +120,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnSurplusPo
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
+import com.cryptoswap.exchange.domain.writeoff.model.events.ShortfallWriteOffSettled;
 import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffDue;
 import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffPostingRequested;
 import com.cryptoswap.exchange.infrastructure.stream.mapper.ExchangeEventMapper;
@@ -129,6 +130,7 @@ import com.cryptoswap.exchange.infrastructure.workflow.ExtraDepositSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.RecoverySignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.RefundAddressSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ReviewSignalEntry;
+import com.cryptoswap.exchange.infrastructure.workflow.ShortfallSignalEntry;
 import com.cryptoswap.ledger.api.model.Account;
 import com.cryptoswap.ledger.api.model.PostingEntry;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
@@ -148,6 +150,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
 class OutboxEventPublisherTest {
+
+  private static final UUID SOME_WRITE_OFF_ID = UUID.fromString(
+    "7d1c3a52-1f4e-4b7a-9c2d-5e6f7a8b9c0d");
 
   private static final ExchangeEventMapper MAPPER = Mappers.getMapper(ExchangeEventMapper.class);
 
@@ -471,6 +476,16 @@ class OutboxEventPublisherTest {
   }
 
   private record Unknown(UUID publicId) implements StateChangedEvent {
+  }
+
+  @Test
+  void shouldScheduleTheShortfallSignalForTheExchangesWorkflow() {
+    // when
+    publisher.publish(new ShortfallWriteOffSettled(SOME_WRITE_OFF_ID, SOME_EXCHANGE_ID, "shortfall-origin", false));
+
+    // then
+    then(outbox).should().schedule(new ShortfallSignalEntry(SOME_EXCHANGE_ID, "shortfall-origin", false),
+      SOME_EXCHANGE_ID.toString());
   }
 
   @Test

@@ -121,6 +121,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   private final List<CreditSignal> credits = new ArrayList<>();
   private final List<VenueOrderSignal> venueOrderResults = new ArrayList<>();
   private final List<PayoutSignal> payoutResults = new ArrayList<>();
+  private final List<ShortfallSignal> shortfallResults = new ArrayList<>();
   private final List<Promise<Void>> pendingPostings = new ArrayList<>();
   private boolean refundAddressGiven;
   private int refundAddresses;
@@ -552,6 +553,11 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   @Override
   public void payoutSettled(PayoutSignal result) {
     payoutResults.add(result);
+  }
+
+  @Override
+  public void shortfallSettled(ShortfallSignal result) {
+    shortfallResults.add(result);
   }
 
   private DepositProgress applyDrop(UUID exchangeId, DepositDroppedSignal drop, DepositProgress progress) {

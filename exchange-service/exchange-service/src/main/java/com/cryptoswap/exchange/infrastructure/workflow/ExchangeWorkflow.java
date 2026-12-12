@@ -48,4 +48,7 @@ public interface ExchangeWorkflow {
 
   @SignalMethod
   void recoveryOrdered();
+
+  @SignalMethod
+  void shortfallSettled(ShortfallSignal result);
 }
