@@ -19,5 +19,5 @@
 ## 4. End to end and docs
 
 - [x] 4.1 Add a business test for a return screened and sent, and one stopped by a refusal (Refund Pending, `delayed`, no withdrawal). Update the existing business tests that reach a return to play a proceed (`RecoveryBusinessTest` and others found by grep). Verify each changed class with `--tests`.
-- [ ] 4.2 Add the return to ADR-0024's #201 refinement, and update exchange-service's row in `docs/agents/harness.md` and `CONTEXT.md` where they describe the return or the refund screening. Verify by reading the diff.
+- [x] 4.2 Add the return to ADR-0024's #201 refinement, and update exchange-service's row in `docs/agents/harness.md` and `CONTEXT.md` where they describe the return or the refund screening. Verify by reading the diff.
 - [ ] 4.3 Run `make fast` and verify it exits 0.
