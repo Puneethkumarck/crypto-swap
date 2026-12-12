@@ -5898,6 +5898,20 @@ class ExchangeCommandHandlerTest {
     }
 
     @Test
+    void shouldAnswerTheRetryOfATimedOutScreenedRefundAgainAsRetriedUnderTheSameReference() {
+      // given
+      var timedOut = screenedRefundingExchange().failRefund(LATER).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(retriedAt(timedOut, LATER)));
+
+      // when
+      var actual = handlerAt(LATER).carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.REFUND_FAILED);
+
+      // then
+      assertThat(actual).isEqualTo(Recovery.retried(new ResultWait(SOME_REFUND_REFERENCE, SOME_REFUND_TIMEOUT), 0));
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
     void shouldAnswerTheRestartAgainWithNoWriteOnceTheRetryIsScreened() {
       // given
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID))

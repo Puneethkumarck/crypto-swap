@@ -82,11 +82,11 @@ Guards widened:
    - a refund wait is returned;
    - `UNAVAILABLE` returns `null`, which ends the refund as `REFUND_UNAVAILABLE` does today;
    - `STOPPED` waits for an order or an address;
-   - `IGNORED` keeps waiting.
+   - `IGNORED` waits for an order or an address, as `STOPPED` does: the decision stays among the signals, so waiting on its reference again would find it at once.
 4. On a new address, go back to 1. That screens the new address under the next number, because the address on file no longer matches the current screening.
 5. On an order, call `recovery.carryOut(REFUND_SCREENING_FAILED)`. `RETRIED` carries the next screening's wait, and `NONE` keeps waiting.
 
-A failed refund's retry is the one send outside `requestRefund`. `carryOutRecovery` in `REFUND_FAILED` with a failed transfer now requests the next screening when the Exchange has a `refundScreening`, and answers `RESTART`. Only version-1 Workflows set that column, so an old Workflow keeps its old retry. `refundSent` passes a `RESTART` from its wait up to `refund` and `sendRefund`, which call `requestRefund` again; that picks up the requested screening. `recoveryCarriedOut` answers `RESTART` in the same case, for an Activity retried after its commit.
+A failed refund's retry is the one send outside `requestRefund`. `carryOutRecovery` in `REFUND_FAILED` with a failed transfer now requests the next screening when the Exchange has a `refundScreening`, and answers `RESTART`. Only version-1 Workflows set that column, so an old Workflow keeps its old retry. `refundSent` passes a `RESTART` from its wait up to `refund` and `sendRefund`, which call `requestRefund` again; that picks up the requested screening. `recoveryCarriedOut` answers `RESTART` in the same case (a screening on record and a failed transfer, `Exchange.screensRefundRetry`), for an Activity retried after its commit; a timed-out transfer's retry still answers `RETRIED` under its reference.
 
 The signal is `addressScreened(AddressScreeningSignal)`, which is new, so old histories never hold it. `AddressScreeningResultConsumer` (binding `addressScreeningResult`, `-dlq`) and `AddressScreenedHandler` route a decision to `ExchangeWorkflowSignals.addressScreened`.
 

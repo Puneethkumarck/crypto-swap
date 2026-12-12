@@ -416,6 +416,103 @@ class ExchangeWorkflowHistoryRecorder {
   }
 
   @Test
+  void shouldRecordARefundScreeningTimedOutThenRetried() throws IOException {
+    // given
+    var firstScreening = refundScreeningReference(EXCHANGE_ID, 1);
+    var secondScreening = refundScreeningReference(EXCHANGE_ID, 2);
+    var refund = refundReference(EXCHANGE_ID);
+    var refundPostingReference = refundPostingReference(EXCHANGE_ID);
+    var refunded = new TransferSignal(refund, TransferOutcome.COMPLETED, SOME_REFUND_HASH,
+      SOME_REFUND_NETWORK_FEE.value(), SOME_REFUND_NETWORK_FEE.asset());
+    given(sweep.checkAmountReceived(EXCHANGE_ID)).willReturn(AmountCheckResult.of(AmountCheck.OUTSIDE_LIMITS));
+    given(refundScreening.requestRefundScreening(EXCHANGE_ID, RefundReason.AMOUNT_OUTSIDE_LIMITS)).willReturn(
+      RefundScreeningStart.screening(new ResultWait(firstScreening, Duration.ofMinutes(30))));
+    given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.REFUND_SCREENING_FAILED)).willReturn(Recovery.retried(
+      new ResultWait(secondScreening, Duration.ofMinutes(30)), 0));
+    given(refundScreening.applyRefundScreening(EXCHANGE_ID, secondScreening, ScreeningDecision.PROCEED))
+      .willReturn(RefundScreeningEnd.refundRequested(new ResultWait(refund, Duration.ofHours(2))));
+    given(refundPosting.requestRefundPosting(EXCHANGE_ID)).willReturn(new ResultWait(refundPostingReference,
+      POSTING_TIMEOUT));
+    given(cooldown.startCooldown(EXCHANGE_ID)).willAnswer(invocation -> now().plus(Duration.ofDays(7)));
+    start();
+    workflow().depositSeen(MAPPER.toSignal(seenDeposit(2)));
+    workflow().depositPosted(new PostingSignal(POSTING_REFERENCE, PostingOutcome.POSTED));
+    workflow().depositScreened(new ScreeningSignal(SCREENING_REFERENCE, ScreeningDecision.PROCEED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(refundScreening).should().requestRefundScreening(EXCHANGE_ID,
+      RefundReason.AMOUNT_OUTSIDE_LIMITS));
+    environment.sleep(Duration.ofMinutes(31));
+    await().atMost(PATIENCE).untilAsserted(() -> then(refundScreening).should().refundScreeningTimedOut(EXCHANGE_ID,
+      firstScreening));
+    awaitTheWorkflowAtRest();
+    workflow().recoveryOrdered();
+    await().atMost(PATIENCE).untilAsserted(() -> then(recovery).should().carryOut(EXCHANGE_ID,
+      Exchange.Stage.REFUND_SCREENING_FAILED));
+    awaitTheWorkflowAtRest();
+    workflow().addressScreened(new AddressScreeningSignal(secondScreening, ScreeningDecision.PROCEED));
+    workflow().transferSettled(refunded);
+    workflow().depositPosted(new PostingSignal(refundPostingReference, PostingOutcome.POSTED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(cooldown).should().startCooldown(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
+
+    // when
+    var history = write("refund-screening-timed-out-then-retried.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
+  void shouldRecordAScreenedRefundFailedThenScreenedAgainAndSent() throws IOException {
+    // given
+    var firstScreening = refundScreeningReference(EXCHANGE_ID, 1);
+    var secondScreening = refundScreeningReference(EXCHANGE_ID, 2);
+    var refund = refundReference(EXCHANGE_ID);
+    var secondAttempt = refund + ":2";
+    var refundPostingReference = refundPostingReference(EXCHANGE_ID);
+    var notRefunded = new TransferSignal(refund, TransferOutcome.FAILED, null, null, null);
+    var refunded = new TransferSignal(secondAttempt, TransferOutcome.COMPLETED, SOME_REFUND_HASH,
+      SOME_REFUND_NETWORK_FEE.value(), SOME_REFUND_NETWORK_FEE.asset());
+    given(sweep.checkAmountReceived(EXCHANGE_ID)).willReturn(AmountCheckResult.of(AmountCheck.OUTSIDE_LIMITS));
+    given(refundScreening.requestRefundScreening(EXCHANGE_ID, RefundReason.AMOUNT_OUTSIDE_LIMITS)).willReturn(
+      RefundScreeningStart.screening(new ResultWait(firstScreening, Duration.ofMinutes(30))),
+      RefundScreeningStart.screening(new ResultWait(secondScreening, Duration.ofMinutes(30))));
+    given(refundScreening.applyRefundScreening(EXCHANGE_ID, firstScreening, ScreeningDecision.PROCEED))
+      .willReturn(RefundScreeningEnd.refundRequested(new ResultWait(refund, Duration.ofHours(2))));
+    given(refundScreening.applyRefundScreening(EXCHANGE_ID, secondScreening, ScreeningDecision.PROCEED))
+      .willReturn(RefundScreeningEnd.refundRequested(new ResultWait(secondAttempt, Duration.ofHours(2))));
+    given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.REFUND_FAILED)).willReturn(Recovery.restarted());
+    given(refundPosting.requestRefundPosting(EXCHANGE_ID)).willReturn(new ResultWait(refundPostingReference,
+      POSTING_TIMEOUT));
+    given(cooldown.startCooldown(EXCHANGE_ID)).willAnswer(invocation -> now().plus(Duration.ofDays(7)));
+    start();
+    workflow().depositSeen(MAPPER.toSignal(seenDeposit(2)));
+    workflow().depositPosted(new PostingSignal(POSTING_REFERENCE, PostingOutcome.POSTED));
+    workflow().depositScreened(new ScreeningSignal(SCREENING_REFERENCE, ScreeningDecision.PROCEED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(refundScreening).should().requestRefundScreening(EXCHANGE_ID,
+      RefundReason.AMOUNT_OUTSIDE_LIMITS));
+    awaitTheWorkflowAtRest();
+    workflow().addressScreened(new AddressScreeningSignal(firstScreening, ScreeningDecision.PROCEED));
+    workflow().transferSettled(notRefunded);
+    await().atMost(PATIENCE).untilAsserted(() -> then(refunds).should().applyRefund(EXCHANGE_ID, notRefunded));
+    awaitTheWorkflowAtRest();
+    workflow().recoveryOrdered();
+    await().atMost(PATIENCE).untilAsserted(() -> then(refundScreening).should(times(2)).requestRefundScreening(
+      EXCHANGE_ID, RefundReason.AMOUNT_OUTSIDE_LIMITS));
+    awaitTheWorkflowAtRest();
+    workflow().addressScreened(new AddressScreeningSignal(secondScreening, ScreeningDecision.PROCEED));
+    workflow().transferSettled(refunded);
+    workflow().depositPosted(new PostingSignal(refundPostingReference, PostingOutcome.POSTED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(cooldown).should().startCooldown(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
+
+    // when
+    var history = write("screened-refund-failed-then-screened-again.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
   void shouldRecordAHoldingMoveFailedThenRetried() throws IOException {
     // given
     var move = holdingMoveReference(EXCHANGE_ID);

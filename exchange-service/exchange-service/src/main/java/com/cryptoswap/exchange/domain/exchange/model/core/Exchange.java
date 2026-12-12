@@ -1836,7 +1836,7 @@ public record Exchange(
     };
   }
 
-  private boolean screensRefundRetry() {
+  public boolean screensRefundRetry() {
     return refundScreening != null && refund != null && refund.state() == TransferState.FAILED;
   }
 

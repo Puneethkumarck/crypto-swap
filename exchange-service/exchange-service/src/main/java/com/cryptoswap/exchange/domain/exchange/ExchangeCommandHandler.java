@@ -1012,7 +1012,7 @@ public class ExchangeCommandHandler {
 
   private static boolean restartedOnRetry(Exchange exchange, Exchange.Stage stop) {
     return (stop == Exchange.Stage.HOLDING_MOVE_FAILED && exchange.holdingMove() == null)
-      || (stop == Exchange.Stage.REFUND_FAILED && exchange.refundScreening() != null);
+      || (stop == Exchange.Stage.REFUND_FAILED && exchange.screensRefundRetry());
   }
 
   private Recovery retried(Exchange exchange, Exchange.Stage stop) {

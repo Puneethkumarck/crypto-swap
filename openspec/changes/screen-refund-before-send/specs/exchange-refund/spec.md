@@ -26,7 +26,7 @@ For an Exchange with a Refund Address whose amount received is outside the pair'
 - **THEN** the Exchange and the outbox are as after its first run, one transfer request was published, and custody-service is not asked again for the fee
 
 ### Requirement: An operator's Refund Address is refused once the refund is requested
-The operator's Refund Address SHALL be refused with 409 and error code `CSW-EXC-0033`, calling custody-service for nothing and recording nothing, when a refund transfer is recorded, when the Exchange is in Refund Pending with a Refund Address already given (its refund is being requested) other than `REFUND_SCREENING_FAILED`, when it is Finished or Expired, or when its deposit is no larger than the network fee (`REFUND_UNAVAILABLE`), unless a cooldown deposit of the Exchange waits for a Refund Address and could be told (cooldown-deposit-refund-pending), with none on file.
+The operator's Refund Address SHALL be refused with 409 and error code `CSW-EXC-0033`, calling custody-service for nothing and recording nothing, when a refund transfer is recorded, when the Exchange is in Refund Pending with a Refund Address already given (its refund is being requested), in either case other than in `REFUND_SCREENING_FAILED`, where a refund transfer on record has failed and sent nothing, when it is Finished or Expired, or when its deposit is no larger than the network fee (`REFUND_UNAVAILABLE`), unless a cooldown deposit of the Exchange waits for a Refund Address and could be told (cooldown-deposit-refund-pending), with none on file.
 
 #### Scenario: Refund already requested
 - **WHEN** an operator sets a Refund Address on an Exchange in `REFUND_TRIGGERED`, `REFUND_COMPLETED`, `UNAPPROVED_REFUND_TRIGGERED` or Refunded

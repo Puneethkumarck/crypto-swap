@@ -117,7 +117,7 @@ When the refund was reported failed and an operator orders a retry, the Exchange
 
 #### Scenario: Failed refund retried
 - **WHEN** custody-service reported the refund failed and an operator orders a retry
-- **THEN** the Exchange is in `REFUND_SCREENING_TRIGGERED` and no transfer request is published; once screening proceeds, custody-service is sent the refund for the same amount and address under `{exchangeId}:REFUND_TRIGGERED:2`
+- **THEN** the Exchange is in `REFUND_SCREENING_TRIGGERED` and no transfer request is published; once screening proceeds, custody-service is sent the refund for the same amount under `{exchangeId}:REFUND_TRIGGERED:2`, to the address on file, which is the one screened
 
 #### Scenario: Timed-out refund retried
 - **WHEN** the refund timed out and an operator orders a retry
