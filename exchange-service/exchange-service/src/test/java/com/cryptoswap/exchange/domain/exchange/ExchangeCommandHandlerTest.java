@@ -14,8 +14,10 @@ import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.awaitingApp
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.declinedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.timedOutApprovalExchange;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.PART_FILLED_SELL_BACK;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.SHORTFALL_REASON;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.SHORT_SELL_BACK;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.SOME_SELL_BACK_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.SOME_SHORTFALL;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.SURPLUS_SELL_BACK;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.UNFILLED_SELL_BACK;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.convertedReturnAddressMissingExchange;
@@ -32,6 +34,7 @@ import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sell
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sellingBackExchange;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.shortfallOrigin;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.shortfallPendingExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.shortfallSettled;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.shortfallSettledExchange;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.soldBackSettled;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.surplusPostedExchange;
@@ -146,6 +149,8 @@ import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.orderFailed
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.orderFailedWithoutRefundAddressExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.ordered;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.retried;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.retryOrder;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.retrySteps;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnOrderedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnPostedExchange;
@@ -295,8 +300,6 @@ import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.Recovery;
-import com.cryptoswap.exchange.domain.exchange.model.core.RecoveryAction;
-import com.cryptoswap.exchange.domain.exchange.model.core.RecoveryOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundFeeQuote;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundScreeningEnd;
@@ -331,6 +334,7 @@ import com.cryptoswap.exchange.domain.exchange.model.ledger.EntrySide;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
+import com.cryptoswap.exchange.domain.writeoff.model.core.RecordWriteOff;
 import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffDue;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -6393,11 +6397,6 @@ class ExchangeCommandHandlerTest {
         SOME_SWEEP_CLOCK);
     }
 
-    private static Exchange settledShortfall(Exchange pending, boolean posted) {
-      return new ExchangeStateUpdater().apply(pending, pending.shortfallResultSteps(shortfallOrigin(SOME_EXCHANGE_ID),
-        posted, SOME_SWEEP_CLOCK)).getLast().exchange();
-    }
-
     private void found(Exchange exchange) {
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(exchange));
     }
@@ -6833,7 +6832,7 @@ class ExchangeCommandHandlerTest {
         handler.applyShortfall(SOME_EXCHANGE_ID, shortfallOrigin(SOME_EXCHANGE_ID), true);
 
         // then
-        then(exchanges).should().save(settledShortfall(pending, true));
+        then(exchanges).should().save(shortfallSettled(pending, true));
       }
 
       @Test
@@ -6859,7 +6858,7 @@ class ExchangeCommandHandlerTest {
         handler.applyShortfall(SOME_EXCHANGE_ID, shortfallOrigin(SOME_EXCHANGE_ID), false);
 
         // then
-        then(exchanges).should().save(settledShortfall(pending, false));
+        then(exchanges).should().save(shortfallSettled(pending, false));
         assertThat(output.getAll()).containsPattern("ERROR .*Shortfall write-off rejected");
       }
 
@@ -6909,8 +6908,9 @@ class ExchangeCommandHandlerTest {
       @Test
       void shouldRetryATimedOutSellBackUnderItsReference() {
         // given
-        found(retryOrdered(sellBackTimedOutExchange()));
-        given(exchanges.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        var ordered = ordered(sellBackTimedOutExchange(), retryOrder("retry-converted-return"));
+        found(ordered);
+        saves(retrySteps(ordered).getLast().exchange());
 
         // when
         var actual = handler.carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.VENUE_SELL_BACK_FAILED);
@@ -6925,8 +6925,9 @@ class ExchangeCommandHandlerTest {
         // given
         var refused = sellBackPosted(sellBackPostingExchange(SHORT_SELL_BACK), PostingOutcome.REFUSED).getLast()
           .exchange();
-        found(retryOrdered(refused));
-        given(exchanges.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        var ordered = ordered(refused, retryOrder("retry-converted-return"));
+        found(ordered);
+        saves(retrySteps(ordered).getLast().exchange());
 
         // when
         var actual = handler.carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.VENUE_SELL_BACK_POSTING_FAILED);
@@ -6937,10 +6938,11 @@ class ExchangeCommandHandlerTest {
       }
 
       @Test
-      void shouldRecordARejectedShortfallAgainAndWaitForItWithNoTimeout() {
+      void shouldWaitForARejectedShortfallUnderItsNextOriginWithNoTimeout() {
         // given
-        found(retryOrdered(shortfallSettledExchange(false)));
-        given(exchanges.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        var ordered = ordered(shortfallSettledExchange(false), retryOrder("retry-converted-return"));
+        found(ordered);
+        saves(retrySteps(ordered).getLast().exchange());
 
         // when
         var actual = handler.carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.VENUE_RETURN_SHORTFALL_FAILED);
@@ -6951,10 +6953,28 @@ class ExchangeCommandHandlerTest {
       }
 
       @Test
+      void shouldRecordARejectedShortfallAgainUnderItsNextOrigin() {
+        // given
+        var ordered = ordered(shortfallSettledExchange(false), retryOrder("retry-converted-return"));
+        found(ordered);
+        saves(retrySteps(ordered).getLast().exchange());
+
+        // when
+        handler.carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.VENUE_RETURN_SHORTFALL_FAILED);
+
+        // then
+        then(eventPublisher).should().publish(new WriteOffDue(SOME_EXCHANGE_ID, new RecordWriteOff(
+          shortfallOrigin(SOME_EXCHANGE_ID) + ":2", SOME_EXCHANGE_ID, null, SOME_SHORTFALL,
+          LedgerAccount.OWED_TO_GUESTS,
+          SHORTFALL_REASON)));
+      }
+
+      @Test
       void shouldPostATimedOutSurplusAgainUnderItsReference() {
         // given
-        found(retryOrdered(surplusPostingFailedExchange()));
-        given(exchanges.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        var ordered = ordered(surplusPostingFailedExchange(), retryOrder("retry-converted-return"));
+        found(ordered);
+        saves(retrySteps(ordered).getLast().exchange());
 
         // when
         var actual = handler.carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_FAILED);
@@ -6962,11 +6982,6 @@ class ExchangeCommandHandlerTest {
         // then
         assertThat(actual).isEqualTo(Recovery.retried(new ResultWait(surplusPostingReference(SOME_EXCHANGE_ID),
           SOME_POSTING_TIMEOUT), 0));
-      }
-
-      private static Exchange retryOrdered(Exchange stopped) {
-        return stopped.orderRecovery(new RecoveryOrder("retry-converted-return", RecoveryAction.RETRY, "retry"),
-          SOME_SWEEP_CLOCK).exchange();
       }
     }
   }

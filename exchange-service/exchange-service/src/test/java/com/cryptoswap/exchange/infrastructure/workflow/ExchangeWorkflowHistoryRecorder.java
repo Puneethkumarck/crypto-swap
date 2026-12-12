@@ -876,11 +876,14 @@ class ExchangeWorkflowHistoryRecorder {
     start();
     given(cooldown.startCooldown(EXCHANGE_ID)).willReturn(now());
     reachAFailedPayout();
+    awaitTheWorkflowAtRest();
     workflow().recoveryOrdered();
     await().atMost(PATIENCE).untilAsserted(() -> then(returns).should().requestSellBack(EXCHANGE_ID));
     awaitTheWorkflowAtRest();
     workflow().refundAddressGiven();
+    awaitTheWorkflowAtRest();
     workflow().venueOrderSettled(SOLD_BACK);
+    awaitTheWorkflowAtRest();
     workflow().depositPosted(new PostingSignal(SELL_BACK_POSTING_REFERENCE, PostingOutcome.POSTED));
     await().atMost(PATIENCE).untilAsserted(() -> then(returns).should().settleSellBack(EXCHANGE_ID));
     awaitTheWorkflowAtRest();
@@ -930,18 +933,24 @@ class ExchangeWorkflowHistoryRecorder {
     start();
     given(cooldown.startCooldown(EXCHANGE_ID)).willReturn(now());
     reachAFailedPayout();
+    awaitTheWorkflowAtRest();
     workflow().recoveryOrdered();
+    awaitTheWorkflowAtRest();
     workflow().venueOrderSettled(rejected);
     await().atMost(PATIENCE).untilAsserted(() -> then(returns).should().applySellBack(EXCHANGE_ID, rejected));
     awaitTheWorkflowAtRest();
     workflow().recoveryOrdered();
+    awaitTheWorkflowAtRest();
     workflow().venueOrderSettled(partFilled);
+    awaitTheWorkflowAtRest();
     workflow().depositPosted(new PostingSignal(thirdSellBackPosting, PostingOutcome.POSTED));
     await().atMost(PATIENCE).untilAsserted(() -> then(returns).should().applySellBackPosting(EXCHANGE_ID,
       thirdSellBackPosting, PostingOutcome.POSTED));
     awaitTheWorkflowAtRest();
     workflow().recoveryOrdered();
+    awaitTheWorkflowAtRest();
     workflow().venueOrderSettled(remainderFilled);
+    awaitTheWorkflowAtRest();
     workflow().depositPosted(new PostingSignal(fourthSellBackPosting, PostingOutcome.POSTED));
     sendTheConvertedReturn();
     client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
@@ -973,8 +982,11 @@ class ExchangeWorkflowHistoryRecorder {
     start();
     given(cooldown.startCooldown(EXCHANGE_ID)).willReturn(now());
     reachAFailedPayout();
+    awaitTheWorkflowAtRest();
     workflow().recoveryOrdered();
+    awaitTheWorkflowAtRest();
     workflow().venueOrderSettled(SOLD_BACK);
+    awaitTheWorkflowAtRest();
     workflow().depositPosted(new PostingSignal(SELL_BACK_POSTING_REFERENCE, PostingOutcome.POSTED));
     await().atMost(PATIENCE).untilAsserted(() -> then(returns).should().settleSellBack(EXCHANGE_ID));
     awaitTheWorkflowAtRest();
@@ -983,12 +995,78 @@ class ExchangeWorkflowHistoryRecorder {
       false));
     awaitTheWorkflowAtRest();
     workflow().recoveryOrdered();
+    awaitTheWorkflowAtRest();
     workflow().shortfallSettled(new ShortfallSignal(secondShortfall, true));
     sendTheConvertedReturn();
     client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
 
     // when
     var history = write("converted-return-shortfall-rejected-then-retried.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
+  void shouldRecordAConvertedDepositWithNothingPaidOutSoldBackAfterATimeoutWithItsSurplusPosted() throws IOException {
+    // given
+    var surplus = EXCHANGE_ID + ":VENUE_RETURN_SURPLUS_POSTING_TRIGGERED";
+    var surplusSellBack = new VenueOrderSignal(SELL_BACK_REFERENCE, VenueOrderOutcome.COMPLETED, "12569099455",
+      Asset.ETH, new BigDecimal("8.1152766"), new BigDecimal("0"), new BigDecimal("0"), Asset.BTC,
+      new BigDecimal("0.51"), new BigDecimal("0.0005"), null);
+    var orderPosting = venueOrderPostingReference(EXCHANGE_ID, 1);
+    given(venueOrders.requestVenueOrder(EXCHANGE_ID, 1)).willReturn(new ResultWait(VENUE_ORDER_REFERENCE,
+      Duration.ofMinutes(30)));
+    given(venueOrders.applyVenueOrder(EXCHANGE_ID, 1, ORDER_FILLED)).willReturn(ConversionStep.POST_THEN_END);
+    given(venueOrderPosting.requestVenueOrderPosting(EXCHANGE_ID, 1)).willReturn(new ResultWait(orderPosting,
+      POSTING_TIMEOUT));
+    given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.PAYOUT_FAILED)).willReturn(Recovery.returning());
+    given(returns.requestSellBack(EXCHANGE_ID)).willReturn(new ResultWait(SELL_BACK_REFERENCE,
+      Duration.ofMinutes(30)));
+    given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.VENUE_SELL_BACK_FAILED)).willReturn(Recovery.retried(
+      new ResultWait(SELL_BACK_REFERENCE, Duration.ofMinutes(30)), 0));
+    given(returns.applySellBack(EXCHANGE_ID, surplusSellBack)).willReturn(ConversionStep.POST_THEN_END);
+    given(returns.requestSellBackPosting(EXCHANGE_ID)).willReturn(new ResultWait(SELL_BACK_POSTING_REFERENCE,
+      POSTING_TIMEOUT));
+    given(returns.applySellBackPosting(EXCHANGE_ID, SELL_BACK_POSTING_REFERENCE, PostingOutcome.POSTED))
+      .willReturn(SellBackPostingEnd.SOLD_BACK);
+    given(returns.settleSellBack(EXCHANGE_ID)).willReturn(SellBackSettlement.surplus(new ResultWait(surplus,
+      POSTING_TIMEOUT)));
+    screenAndSendTheConvertedReturn();
+    start();
+    given(cooldown.startCooldown(EXCHANGE_ID)).willReturn(now());
+    workflow().depositSeen(MAPPER.toSignal(seenDeposit(2)));
+    workflow().depositPosted(new PostingSignal(POSTING_REFERENCE, PostingOutcome.POSTED));
+    workflow().depositScreened(new ScreeningSignal(SCREENING_REFERENCE, ScreeningDecision.PROCEED));
+    workflow().transferSettled(SWEPT);
+    workflow().venueCredited(new CreditSignal(CREDIT_REFERENCE));
+    workflow().depositPosted(new PostingSignal(SWEEP_POSTING_REFERENCE, PostingOutcome.POSTED));
+    workflow().venueOrderSettled(ORDER_FILLED);
+    workflow().depositPosted(new PostingSignal(orderPosting, PostingOutcome.POSTED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(payouts).should().requestPayout(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
+    workflow().recoveryOrdered();
+    await().atMost(PATIENCE).untilAsserted(() -> then(returns).should().requestSellBack(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
+    environment.sleep(Duration.ofMinutes(31));
+    await().atMost(PATIENCE).untilAsserted(() -> then(returns).should().sellBackTimedOut(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
+    workflow().recoveryOrdered();
+    await().atMost(PATIENCE).untilAsserted(() -> then(recovery).should().carryOut(EXCHANGE_ID,
+      Exchange.Stage.VENUE_SELL_BACK_FAILED));
+    awaitTheWorkflowAtRest();
+    workflow().venueOrderSettled(surplusSellBack);
+    await().atMost(PATIENCE).untilAsserted(() -> then(returns).should().requestSellBackPosting(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
+    workflow().depositPosted(new PostingSignal(SELL_BACK_POSTING_REFERENCE, PostingOutcome.POSTED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(returns).should().settleSellBack(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
+    workflow().depositPosted(new PostingSignal(surplus, PostingOutcome.POSTED));
+    sendTheConvertedReturn();
+    client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+    // when
+    var history = write("converted-return-nothing-paid-out-sell-back-timed-out-then-surplus-posted.json");
 
     // then
     assertThat(history).isNotEmptyFile();
@@ -1038,7 +1116,9 @@ class ExchangeWorkflowHistoryRecorder {
     awaitTheWorkflowAtRest();
     workflow().addressScreened(new AddressScreeningSignal(refundScreeningReference(EXCHANGE_ID, 1),
       ScreeningDecision.PROCEED));
+    awaitTheWorkflowAtRest();
     workflow().payoutSettled(RETURNED);
+    awaitTheWorkflowAtRest();
     workflow().depositPosted(new PostingSignal(RETURN_POSTING_REFERENCE, PostingOutcome.POSTED));
   }
 

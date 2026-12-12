@@ -122,7 +122,10 @@ public final class ConvertedReturnFixtures {
   }
 
   public static Exchange shortfallSettledExchange(boolean posted) {
-    var pending = shortfallPendingExchange();
+    return shortfallSettled(shortfallPendingExchange(), posted);
+  }
+
+  public static Exchange shortfallSettled(Exchange pending, boolean posted) {
     return new ExchangeStateUpdater().apply(pending, pending.shortfallResultSteps(pending.shortfallOrigin(), posted,
       SOME_SWEEP_CLOCK)).getLast().exchange();
   }

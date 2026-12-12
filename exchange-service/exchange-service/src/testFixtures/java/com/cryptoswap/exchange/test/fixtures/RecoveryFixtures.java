@@ -26,6 +26,7 @@ import static lombok.AccessLevel.PRIVATE;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
+import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
@@ -33,6 +34,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.RecoveryAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.RecoveryOrder;
 import lombok.NoArgsConstructor;
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
 
 @NoArgsConstructor(access = PRIVATE)
@@ -87,6 +89,10 @@ public final class RecoveryFixtures {
 
   public static Exchange ordered(Exchange exchange, RecoveryOrder order) {
     return exchange.orderRecovery(order, SOME_SWEEP_CLOCK).exchange();
+  }
+
+  public static List<ExchangeChangeResult> retrySteps(Exchange ordered) {
+    return new ExchangeStateUpdater().apply(ordered, ordered.retrySteps(SOME_MARGIN, SOME_SWEEP_CLOCK));
   }
 
   public static Exchange retried(Exchange exchange) {
