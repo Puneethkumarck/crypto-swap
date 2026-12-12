@@ -42,6 +42,8 @@ import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.SellBackPostingEnd;
+import com.cryptoswap.exchange.domain.exchange.model.core.SellBackSettlement;
 import com.cryptoswap.exchange.domain.exchange.model.core.SweepTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
@@ -50,6 +52,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.VenueCreditTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderCap;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderResult;
+import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderState;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueReturnTransfer;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
@@ -1086,9 +1089,242 @@ public class ExchangeCommandHandler {
         Objects.requireNonNull(exchange.payout(), "a retried payout").reference(), payoutTimeout.duration()), 0);
       case VENUE_RETURN_FAILED -> Recovery.retried(new ResultWait(
         Objects.requireNonNull(exchange.venueReturn(), "a retried return").reference(), payoutTimeout.duration()), 0);
+      case VENUE_SELL_BACK_FAILED -> Recovery.retried(new ResultWait(
+        Objects.requireNonNull(exchange.lastSellBack(), "a retried sell-back").reference(),
+        venueOrderTimeout.duration()), 0);
+      case VENUE_SELL_BACK_POSTING_FAILED -> Recovery.retried(new ResultWait(exchange.sellBackPostingReference(),
+        postingTimeout.duration()), 0);
+      case VENUE_RETURN_SHORTFALL_FAILED -> Recovery.retried(Objects.requireNonNull(
+        SellBackSettlement.shortfall(exchange.shortfallOrigin()).resultWait()), 0);
+      case VENUE_RETURN_SURPLUS_POSTING_FAILED -> Recovery.retried(new ResultWait(exchange.surplusPostingReference(),
+        postingTimeout.duration()), 0);
       default -> throw new IllegalStateException("Exchange %s has no retry from %s".formatted(exchange.publicId(),
         stop));
     };
+  }
+
+  @Transactional
+  public Optional<ResultWait> requestSellBack(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    var requested = exchange.lastSellBack();
+    if (requested != null) {
+      log.info("Sell-back already requested exchangeId={} reference={} stage={}", exchangeId, requested.reference(),
+        exchange.getCurrentState());
+      return Optional.of(new ResultWait(requested.reference(), venueOrderTimeout.duration()));
+    }
+    var changes = stateUpdater.apply(exchange, exchange.sellBackSteps(clock));
+    if (changes.isEmpty()) {
+      log.info("Sell-back waits for an address or an order exchangeId={} stage={}", exchangeId,
+        exchange.getCurrentState());
+      return Optional.empty();
+    }
+    var saved = exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    var sellBack = saved.lastSellBack();
+    if (sellBack == null) {
+      log.error("No Refund Address for the return of a converted deposit, the Exchange waits for an operator "
+        + "exchangeId={}", exchangeId);
+      return Optional.empty();
+    }
+    log.info("Sell-back requested exchangeId={} reference={} amount={}", exchangeId, sellBack.reference(),
+      sellBack.amount());
+    return Optional.of(new ResultWait(sellBack.reference(), venueOrderTimeout.duration()));
+  }
+
+  @Transactional
+  public ConversionStep applySellBack(UUID exchangeId, VenueOrderResult result) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.sellBackResultSteps(result, clock));
+    if (changes.isEmpty()) {
+      log.info("Sell-back result changes nothing exchangeId={} outcome={} stage={}", exchangeId, result.outcome(),
+        exchange.getCurrentState());
+      return sellBackStepOf(exchange);
+    }
+    var saved = exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    if (saved.getCurrentState() == Exchange.Stage.VENUE_SELL_BACK_FAILED) {
+      log.error("Sell-back stopped, the Exchange waits for an operator exchangeId={} outcome={} reason={} sold={}",
+        exchangeId, result.outcome(), result.failureReason(), result.sold());
+    } else {
+      log.info("Sell-back result applied exchangeId={} sold={} proceeds={} tradableRemainder={}", exchangeId,
+        result.sold(), result.proceeds(), result.tradableRemainder());
+    }
+    return sellBackStepOf(saved);
+  }
+
+  private static ConversionStep sellBackStepOf(Exchange exchange) {
+    var sellBack = Objects.requireNonNull(exchange.lastSellBack(), "a sell-back");
+    if (sellBack.state() == VenueOrderState.REQUESTED) {
+      throw new IllegalStateException("Exchange %s has no reported sell-back".formatted(exchange.publicId()));
+    }
+    return sellBack.step();
+  }
+
+  @Transactional
+  public void sellBackTimedOut(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    if (!exchange.awaitsSellBack() || exchange.getCurrentState() != Exchange.Stage.VENUE_SELL_BACK_TRIGGERED) {
+      log.info("Sell-back timeout changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+      return;
+    }
+    var change = exchange.failSellBack(clock);
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    logStageChanges(exchange, List.of(change));
+    log.error("Sell-back timed out, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
+      Objects.requireNonNull(exchange.lastSellBack()).reference());
+  }
+
+  @Transactional
+  public ResultWait requestSellBackPosting(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    if (exchange.getCurrentState() != Exchange.Stage.VENUE_SELL_BACK_COMPLETED) {
+      log.info("Sell-back Posting already requested exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+    } else {
+      var change = exchange.requestSellBackPosting(clock);
+      exchanges.save(change.exchange());
+      eventPublisher.publish(change.event());
+      logStageChanges(exchange, List.of(change));
+    }
+    return new ResultWait(exchange.sellBackPostingReference(), postingTimeout.duration());
+  }
+
+  @Transactional
+  public SellBackPostingEnd applySellBackPosting(UUID exchangeId, String reference, PostingOutcome outcome) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.sellBackPostingSteps(reference, outcome, clock));
+    if (changes.isEmpty()) {
+      log.info("Sell-back Posting result changes nothing exchangeId={} reference={} outcome={} stage={}", exchangeId,
+        reference, outcome, exchange.getCurrentState());
+      return sellBackPostingEndOf(exchange);
+    }
+    var saved = exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    var end = sellBackPostingEndOf(saved);
+    if (end == SellBackPostingEnd.REFUSED) {
+      log.error("Sell-back Posting refused, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
+        reference);
+    } else if (end == SellBackPostingEnd.REMAINDER_LEFT) {
+      log.error("Sell-back left a tradable remainder, the Exchange waits for an operator exchangeId={} "
+        + "tradableRemainder={}", exchangeId, Objects.requireNonNull(saved.lastSellBack()).tradableRemainder());
+    } else {
+      log.info("Sell-back Posting result applied exchangeId={} outcome={}", exchangeId, outcome);
+    }
+    return end;
+  }
+
+  private static SellBackPostingEnd sellBackPostingEndOf(Exchange exchange) {
+    return switch (exchange.getCurrentState()) {
+      case VENUE_SELL_BACK_FAILED -> SellBackPostingEnd.REMAINDER_LEFT;
+      case VENUE_SELL_BACK_POSTING_TRIGGERED, VENUE_SELL_BACK_POSTING_FAILED -> SellBackPostingEnd.REFUSED;
+      default -> SellBackPostingEnd.SOLD_BACK;
+    };
+  }
+
+  @Transactional
+  public void sellBackPostingTimedOut(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    if (exchange.getCurrentState() != Exchange.Stage.VENUE_SELL_BACK_POSTING_TRIGGERED) {
+      log.info("Sell-back Posting timeout changes nothing exchangeId={} stage={}", exchangeId,
+        exchange.getCurrentState());
+      return;
+    }
+    var change = exchange.failSellBackPosting(clock);
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    logStageChanges(exchange, List.of(change));
+    log.error("Sell-back Posting timed out, the Exchange waits for an operator exchangeId={} reference={}",
+      exchangeId, exchange.sellBackPostingReference());
+  }
+
+  @Transactional
+  public SellBackSettlement settleSellBack(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.sellBackSettlementSteps(clock));
+    if (changes.isEmpty()) {
+      log.info("Sell-back settlement already decided exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+      return settlementOf(exchange);
+    }
+    var saved = exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    if (saved.getCurrentState() == Exchange.Stage.VENUE_RETURN_SHORTFALL_TRIGGERED) {
+      log.error("Converted deposit returned for less than it was swept, the write-off waits for an operator "
+        + "exchangeId={} shortfall={} origin={}", exchangeId, saved.shortfall(), saved.shortfallOrigin());
+    } else {
+      log.info("Sell-back surplus to be posted exchangeId={} surplus={} reference={}", exchangeId, saved.surplus(),
+        saved.surplusPostingReference());
+    }
+    return settlementOf(saved);
+  }
+
+  private SellBackSettlement settlementOf(Exchange exchange) {
+    return switch (exchange.getCurrentState()) {
+      case VENUE_RETURN_SHORTFALL_TRIGGERED, VENUE_RETURN_SHORTFALL_FAILED ->
+        SellBackSettlement.shortfall(exchange.shortfallOrigin());
+      case VENUE_RETURN_SURPLUS_POSTING_TRIGGERED, VENUE_RETURN_SURPLUS_POSTING_FAILED -> SellBackSettlement.surplus(
+        new ResultWait(exchange.surplusPostingReference(), postingTimeout.duration()));
+      default -> SellBackSettlement.none();
+    };
+  }
+
+  @Transactional
+  public void applyShortfall(UUID exchangeId, String origin, boolean posted) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.shortfallResultSteps(origin, posted, clock));
+    if (changes.isEmpty()) {
+      log.info("Shortfall result changes nothing exchangeId={} origin={} posted={} stage={}", exchangeId, origin,
+        posted, exchange.getCurrentState());
+      return;
+    }
+    exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    if (!posted) {
+      log.error("Shortfall write-off rejected, the Exchange waits for an operator exchangeId={} origin={}",
+        exchangeId, origin);
+      return;
+    }
+    log.info("Shortfall written off exchangeId={} origin={}", exchangeId, origin);
+  }
+
+  @Transactional
+  public void applySurplusPosting(UUID exchangeId, String reference, PostingOutcome outcome) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.surplusPostingSteps(reference, outcome, clock));
+    if (changes.isEmpty()) {
+      log.info("Surplus Posting result changes nothing exchangeId={} reference={} outcome={} stage={}", exchangeId,
+        reference, outcome, exchange.getCurrentState());
+      return;
+    }
+    exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    if (outcome == PostingOutcome.REFUSED) {
+      log.error("Surplus Posting refused, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
+        reference);
+      return;
+    }
+    log.info("Surplus Posting result applied exchangeId={} outcome={}", exchangeId, outcome);
+  }
+
+  @Transactional
+  public void surplusPostingTimedOut(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    if (exchange.getCurrentState() != Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_TRIGGERED) {
+      log.info("Surplus Posting timeout changes nothing exchangeId={} stage={}", exchangeId,
+        exchange.getCurrentState());
+      return;
+    }
+    var change = exchange.failSurplusPosting(clock);
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    logStageChanges(exchange, List.of(change));
+    log.error("Surplus Posting timed out, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
+      exchange.surplusPostingReference());
   }
 
   @Transactional

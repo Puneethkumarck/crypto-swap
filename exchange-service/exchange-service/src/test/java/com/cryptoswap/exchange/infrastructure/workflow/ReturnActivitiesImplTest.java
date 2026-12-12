@@ -1,20 +1,30 @@
 package com.cryptoswap.exchange.infrastructure.workflow;
 
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.SHORT_SELL_BACK;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.shortfallOrigin;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_TIMEOUT;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_TIMEOUT;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.COMPLETED_RETURN;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnReference;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.SECOND_ORDER_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.SECOND_ORDER_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.SOME_VENUE_ORDER_TIMEOUT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
+import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
+import com.cryptoswap.exchange.domain.exchange.model.core.SellBackPostingEnd;
+import com.cryptoswap.exchange.domain.exchange.model.core.SellBackSettlement;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.PayoutSignalMapper;
+import com.cryptoswap.exchange.infrastructure.workflow.mapper.VenueOrderSignalMapper;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,6 +37,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class ReturnActivitiesImplTest {
 
   private static final PayoutSignalMapper MAPPER = Mappers.getMapper(PayoutSignalMapper.class);
+  private static final VenueOrderSignalMapper VENUE_ORDER_MAPPER = Mappers.getMapper(VenueOrderSignalMapper.class);
 
   @Mock
   private ExchangeCommandHandler commandHandler;
@@ -35,7 +46,91 @@ class ReturnActivitiesImplTest {
 
   @BeforeEach
   void setUp() {
-    activities = new ReturnActivitiesImpl(commandHandler, MAPPER);
+    activities = new ReturnActivitiesImpl(commandHandler, MAPPER, VENUE_ORDER_MAPPER);
+  }
+
+  @Test
+  void shouldRequestTheSellBackAndSayWhatToWaitFor() {
+    // given
+    var wait = new ResultWait(SECOND_ORDER_REFERENCE, SOME_VENUE_ORDER_TIMEOUT);
+    given(commandHandler.requestSellBack(SOME_EXCHANGE_ID)).willReturn(Optional.of(wait));
+
+    // when
+    var actual = activities.requestSellBack(SOME_EXCHANGE_ID);
+
+    // then
+    assertThat(actual).isEqualTo(wait);
+  }
+
+  @Test
+  void shouldSayNoWaitWhileTheSellBackWaitsForAnAddress() {
+    // given
+    given(commandHandler.requestSellBack(SOME_EXCHANGE_ID)).willReturn(Optional.empty());
+
+    // when
+    var actual = activities.requestSellBack(SOME_EXCHANGE_ID);
+
+    // then
+    assertThat(actual).isNull();
+  }
+
+  @Test
+  void shouldApplyTheSellBackAndSayWhatComesNext() {
+    // given
+    given(commandHandler.applySellBack(SOME_EXCHANGE_ID, SHORT_SELL_BACK)).willReturn(ConversionStep.POST_THEN_END);
+
+    // when
+    var actual = activities.applySellBack(SOME_EXCHANGE_ID, VENUE_ORDER_MAPPER.toSignal(SECOND_ORDER_REFERENCE,
+      SHORT_SELL_BACK));
+
+    // then
+    assertThat(actual).isEqualTo(ConversionStep.POST_THEN_END);
+  }
+
+  @Test
+  void shouldRecordTheSellBackTimeouts() {
+    // when
+    activities.sellBackTimedOut(SOME_EXCHANGE_ID);
+    activities.sellBackPostingTimedOut(SOME_EXCHANGE_ID);
+    activities.surplusPostingTimedOut(SOME_EXCHANGE_ID);
+
+    // then
+    then(commandHandler).should().sellBackTimedOut(SOME_EXCHANGE_ID);
+    then(commandHandler).should().sellBackPostingTimedOut(SOME_EXCHANGE_ID);
+    then(commandHandler).should().surplusPostingTimedOut(SOME_EXCHANGE_ID);
+  }
+
+  @Test
+  void shouldRequestTheSellBackPostingAndSayHowItEnded() {
+    // given
+    var wait = new ResultWait(SECOND_ORDER_POSTING_REFERENCE, SOME_POSTING_TIMEOUT);
+    given(commandHandler.requestSellBackPosting(SOME_EXCHANGE_ID)).willReturn(wait);
+    given(commandHandler.applySellBackPosting(SOME_EXCHANGE_ID, SECOND_ORDER_POSTING_REFERENCE,
+      PostingOutcome.POSTED)).willReturn(SellBackPostingEnd.SOLD_BACK);
+
+    // when
+    var actual = List.of(activities.requestSellBackPosting(SOME_EXCHANGE_ID), activities.applySellBackPosting(
+      SOME_EXCHANGE_ID, SECOND_ORDER_POSTING_REFERENCE, PostingOutcome.POSTED));
+
+    // then
+    assertThat(actual).containsExactly(wait, SellBackPostingEnd.SOLD_BACK);
+  }
+
+  @Test
+  void shouldSettleTheSellBackAndApplyItsResults() {
+    // given
+    var settlement = SellBackSettlement.shortfall(shortfallOrigin(SOME_EXCHANGE_ID));
+    given(commandHandler.settleSellBack(SOME_EXCHANGE_ID)).willReturn(settlement);
+
+    // when
+    var actual = activities.settleSellBack(SOME_EXCHANGE_ID);
+    activities.applyShortfall(SOME_EXCHANGE_ID, shortfallOrigin(SOME_EXCHANGE_ID), true);
+    activities.applySurplusPosting(SOME_EXCHANGE_ID, "surplus", PostingOutcome.REFUSED);
+
+    // then
+    assertThat(actual).isEqualTo(settlement);
+    then(commandHandler).should().applyShortfall(SOME_EXCHANGE_ID, shortfallOrigin(SOME_EXCHANGE_ID), true);
+    then(commandHandler).should().applySurplusPosting(SOME_EXCHANGE_ID, "surplus", PostingOutcome.REFUSED);
   }
 
   @Test

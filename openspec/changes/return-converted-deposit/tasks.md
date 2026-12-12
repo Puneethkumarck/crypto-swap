@@ -12,7 +12,7 @@
 
 ## 3. Handler and Activities
 
-- [ ] 3.1 `ExchangeCommandHandler` and `ReturnActivities` methods for each step, each changing state once when run twice
+- [x] 3.1 `ExchangeCommandHandler` and `ReturnActivities` methods for each step, each changing state once when run twice
 
 ## 4. Workflow
 

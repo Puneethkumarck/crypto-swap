@@ -399,6 +399,19 @@ class ExchangeSellBackTest {
     }
 
     @Test
+    void shouldScreenTheRefundAddressOnceTheShortfallIsPosted() {
+      // given
+      var settled = shortfallSettledExchange(true);
+
+      // when
+      var actual = apply(settled, settled.venueReturnScreeningSteps(SOME_SWEEP_CLOCK)).getLast().exchange();
+
+      // then
+      assertThat(List.of(actual.getCurrentState(), actual.status())).containsExactly(
+        Exchange.Stage.REFUND_SCREENING_TRIGGERED, Exchange.Status.REFUND_PENDING);
+    }
+
+    @Test
     void shouldGoOnToTheReturnOnceTheSurplusIsPosted() {
       // when
       var actual = surplusPostedExchange();
