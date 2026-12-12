@@ -20,6 +20,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.RefundAddressGiven;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ReviewDecided;
+import com.cryptoswap.exchange.domain.exchange.model.events.SellBackPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
@@ -27,6 +28,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderPostingReq
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnSurplusPostingRequested;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
@@ -104,6 +106,10 @@ class OutboxEventPublisher implements EventPublisher<StateChangedEvent> {
       case VenueReturnRequested requested -> outbox.schedule(mapper.toWithdrawCommand(requested),
         requested.publicId().toString());
       case VenueReturnPostingRequested requested -> outbox.schedule(mapper.toPostingRequest(requested),
+        requested.publicId().toString());
+      case SellBackPostingRequested requested -> outbox.schedule(mapper.toPostingRequest(requested),
+        requested.publicId().toString());
+      case VenueReturnSurplusPostingRequested requested -> outbox.schedule(mapper.toPostingRequest(requested),
         requested.publicId().toString());
       case UnassignedDepositPostingRequested requested -> outbox.schedule(mapper.toPostingRequest(requested),
         requested.depositAddress());

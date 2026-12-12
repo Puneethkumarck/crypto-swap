@@ -110,6 +110,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequest
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.SellBackPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
@@ -117,6 +118,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderPostingReq
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnSurplusPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
@@ -824,6 +826,69 @@ class ExchangeEventMapperTest {
     // then
     assertThat(actual).isEqualTo(new WithdrawCommand(SOME_EXCHANGE_ID, venueReturnReference(SOME_EXCHANGE_ID),
       com.cryptoswap.venue.api.model.Asset.BTC, new BigDecimal("0.5"), SOME_REFUND_ADDRESS));
+  }
+
+  @Test
+  void shouldMapTheFirstSellBacksPostingWithTheForwardVenueFeesWithheld() {
+    // given
+    var event = new SellBackPostingRequested(SOME_EXCHANGE_ID, "sell-back-posting", 2,
+      new CryptoAmount(new BigDecimal("8.1152766"), Asset.ETH), new CryptoAmount(new BigDecimal("0.49"), Asset.BTC),
+      new CryptoAmount(new BigDecimal("0.0005"), Asset.BTC), new CryptoAmount(new BigDecimal("0.0000001"), Asset.ETH),
+      new CryptoAmount(new BigDecimal("0.0081234"), Asset.ETH));
+
+    // when
+    var actual = MAPPER.toPostingRequest(event);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(PostingRequestedEvent.builder()
+      .exchangeId(SOME_EXCHANGE_ID)
+      .reference("sell-back-posting")
+      .description("Sell-back 2 of a converted deposit")
+      .entries(List.of(
+        new PostingEntry(Account.OWED_TO_GUESTS, Side.DEBIT, LedgerAsset.ETH, new BigDecimal("8.1152766")),
+        new PostingEntry(Account.VENUE, Side.CREDIT, LedgerAsset.ETH, new BigDecimal("8.1152766")),
+        new PostingEntry(Account.VENUE, Side.DEBIT, LedgerAsset.BTC, new BigDecimal("0.49")),
+        new PostingEntry(Account.OWED_TO_GUESTS, Side.CREDIT, LedgerAsset.BTC, new BigDecimal("0.49")),
+        new PostingEntry(Account.VENUE_FEES, Side.DEBIT, LedgerAsset.BTC, new BigDecimal("0.0005")),
+        new PostingEntry(Account.VENUE, Side.CREDIT, LedgerAsset.BTC, new BigDecimal("0.0005")),
+        new PostingEntry(Account.OWED_TO_GUESTS, Side.DEBIT, LedgerAsset.ETH, new BigDecimal("0.0000001")),
+        new PostingEntry(Account.MARGIN, Side.CREDIT, LedgerAsset.ETH, new BigDecimal("0.0000001")),
+        new PostingEntry(Account.OWED_TO_GUESTS, Side.DEBIT, LedgerAsset.ETH, new BigDecimal("0.0081234")),
+        new PostingEntry(Account.VENUE_FEES, Side.CREDIT, LedgerAsset.ETH, new BigDecimal("0.0081234"))))
+      .build());
+  }
+
+  @Test
+  void shouldLeaveTheWithheldFeesOutOfALaterSellBacksPosting() {
+    // given
+    var event = new SellBackPostingRequested(SOME_EXCHANGE_ID, "sell-back-posting", 3,
+      new CryptoAmount(new BigDecimal("3"), Asset.ETH), new CryptoAmount(new BigDecimal("0.19"), Asset.BTC),
+      new CryptoAmount(new BigDecimal("0.0002"), Asset.BTC), new CryptoAmount(BigDecimal.ZERO, Asset.ETH),
+      new CryptoAmount(BigDecimal.ZERO, Asset.ETH));
+
+    // when
+    var actual = MAPPER.toPostingRequest(event);
+
+    // then
+    assertThat(actual.entries()).extracting(PostingEntry::account).containsExactly(Account.OWED_TO_GUESTS,
+      Account.VENUE, Account.VENUE, Account.OWED_TO_GUESTS, Account.VENUE_FEES, Account.VENUE);
+  }
+
+  @Test
+  void shouldPostAReturnsSurplusToMargin() {
+    // when
+    var actual = MAPPER.toPostingRequest(new VenueReturnSurplusPostingRequested(SOME_EXCHANGE_ID, "surplus",
+      new CryptoAmount(new BigDecimal("0.01"), Asset.BTC)));
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(PostingRequestedEvent.builder()
+      .exchangeId(SOME_EXCHANGE_ID)
+      .reference("surplus")
+      .description("Surplus of a converted deposit's sell-back")
+      .entries(List.of(
+        new PostingEntry(Account.OWED_TO_GUESTS, Side.DEBIT, LedgerAsset.BTC, new BigDecimal("0.01")),
+        new PostingEntry(Account.MARGIN, Side.CREDIT, LedgerAsset.BTC, new BigDecimal("0.01"))))
+      .build());
   }
 
   @Test
