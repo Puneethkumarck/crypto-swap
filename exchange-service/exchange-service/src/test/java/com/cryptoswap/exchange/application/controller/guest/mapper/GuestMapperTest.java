@@ -21,6 +21,9 @@ import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.awaitingApp
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.timedOutApprovalExchange;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.timedOutRefundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.unapprovedRefundingExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.convertedReturnAddressMissingExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sellBackTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sellingBackExchange;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.expiredCoolingExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
@@ -218,6 +221,36 @@ class GuestMapperTest {
 
     // then
     assertThat(actual.refund()).isEqualTo(refundResponse(RefundState.REFUNDING, "0.5", null));
+  }
+
+  @Test
+  void shouldMapAConvertedReturnWhileItsSellBackRunsAsRefundingTheSweptAmount() {
+    // when
+    var actual = mapper.toResponse(sellingBackExchange());
+
+    // then
+    assertThat(actual).extracting(ExchangeResponse::status, ExchangeResponse::failedReason, ExchangeResponse::refund)
+      .containsExactly(ExchangeStatus.FAILED, FailedReason.EXCHANGE_FAILED,
+        refundResponse(RefundState.REFUNDING, "0.5", null));
+  }
+
+  @Test
+  void shouldMapAStoppedSellBackAsAFailedExchangeThatIsDelayed() {
+    // when
+    var actual = mapper.toResponse(sellBackTimedOutExchange());
+
+    // then
+    assertThat(actual).extracting(ExchangeResponse::status, ExchangeResponse::delayed)
+      .containsExactly(ExchangeStatus.FAILED, true);
+  }
+
+  @Test
+  void shouldMapAConvertedReturnWithNoAddressAsAskingForOne() {
+    // when
+    var actual = mapper.toResponse(convertedReturnAddressMissingExchange());
+
+    // then
+    assertThat(actual.refund()).isEqualTo(refundResponse(RefundState.NO_REFUND_ADDRESS));
   }
 
   @Test

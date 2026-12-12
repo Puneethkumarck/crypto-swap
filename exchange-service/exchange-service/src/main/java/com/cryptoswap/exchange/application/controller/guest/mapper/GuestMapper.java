@@ -156,6 +156,9 @@ public interface GuestMapper {
           venueReturn.transactionHash())
         : new RefundResponse(RefundState.REFUNDING, toResponse(venueReturn.amount()), null);
     }
+    if (exchange.returnsConvertedDeposit()) {
+      return new RefundResponse(RefundState.REFUNDING, toResponse(exchange.venueReturnAmount()), null);
+    }
     var stage = exchange.getCurrentState();
     if (stage == Exchange.Stage.REFUND_UNAVAILABLE) {
       return new RefundResponse(RefundState.NOTHING_TO_REFUND, null, null);
