@@ -7,7 +7,7 @@
 ## ADDED Requirements
 
 ### Requirement: The return from the Venue is offered before any conversion or after a payout that cannot land
-A `RETURN` SHALL be offered from `VENUE_ORDER_FAILED` only when the sweep's Posting was recorded, every Venue Order has a result, and every order failed. From `PAYOUT_FAILED` it SHALL be offered only when the payout failed (venue-service reported it failed, also after a timeout) or was never requested because the payout amount was not positive; after a payout timeout with no result it SHALL NOT be offered, since a late payout could still land. From `VENUE_RETURN_ADDRESS_MISSING` it SHALL be offered only while a Guest's Refund Address is held. Every other Stage, including every Stage of a return already ordered, SHALL answer 409 `CSW-EXC-0037`. The order SHALL be recorded in the operator audit trail as `RETURN_FROM_VENUE`.
+A `RETURN` SHALL be offered from `VENUE_ORDER_FAILED` only when the sweep's Posting was recorded, every Venue Order has a result, and every order failed. From `PAYOUT_FAILED` it SHALL be offered only when the payout failed (venue-service reported it failed, also after a timeout) or was never requested because the payout amount was not positive, and in either case only while the completed forward orders' proceeds less their Venue fees are positive, so a sell-back can be placed; after a payout timeout with no result it SHALL NOT be offered, since a late payout could still land. From `VENUE_RETURN_ADDRESS_MISSING` it SHALL be offered only while a Guest's Refund Address is held. Every other Stage, including every Stage of a return already ordered, SHALL answer 409 `CSW-EXC-0037`. The order SHALL be recorded in the operator audit trail as `RETURN_FROM_VENUE`.
 
 #### Scenario: Every order failed
 - **WHEN** the sweep Posting was recorded, Venue Order 1 failed and an operator orders a return
@@ -20,6 +20,10 @@ A `RETURN` SHALL be offered from `VENUE_ORDER_FAILED` only when the sweep's Post
 #### Scenario: Nothing to pay out
 - **WHEN** the Exchange stopped because the payout amount was not positive and an operator orders a return
 - **THEN** the answer is 200 and the sell-back is requested
+
+#### Scenario: Nothing to sell back
+- **WHEN** the completed forward orders' proceeds are no more than their Venue fees and an operator orders a return from `PAYOUT_FAILED`
+- **THEN** the answer is 409 with error code `CSW-EXC-0037`
 
 #### Scenario: Payout timed out
 - **WHEN** the payout passed `EXCHANGE_PAYOUT_TIMEOUT` with no result and an operator orders a return
@@ -42,7 +46,7 @@ A `RETURN` SHALL be offered from `VENUE_ORDER_FAILED` only when the sweep's Post
 - **THEN** the answer is 409 with error code `CSW-EXC-0037`
 
 ### Requirement: A converted deposit's return reads as a refund from the order on
-From an operator's `RETURN` after the payout, the Exchange SHALL read Failed, `failedReason` `EXCHANGE_FAILED`, and refund `REFUNDING` with the swept amount in the send Asset, in every Stage before the withdrawal, stops included, with `delayed` true while stopped for an operator. That amount SHALL NOT move with the sell-back's yield. With no Refund Address on file, the order SHALL move the Exchange to `VENUE_RETURN_ADDRESS_MISSING` as #40's return does: Refund Pending, refund state `NO_REFUND_ADDRESS`, a Guest's address held for the operator; and the sell-back SHALL start once an operator sets a Refund Address or releases the held one with a `RETURN`.
+From an operator's `RETURN` after the payout, the Exchange SHALL read `failedReason` `EXCHANGE_FAILED` and refund `REFUNDING` with the swept amount in the send Asset in every Stage before the withdrawal, stops included. In the Stages of the sell-back, the shortfall and the surplus it SHALL read Failed, with `delayed` true while stopped for an operator; in the Refund Address's screening it SHALL read Refund Pending, as #40's return does. That amount SHALL NOT move with the sell-back's yield. With no Refund Address on file, the order SHALL move the Exchange to `VENUE_RETURN_ADDRESS_MISSING` as #40's return does: Refund Pending, refund state `NO_REFUND_ADDRESS`, a Guest's address held for the operator; and the sell-back SHALL start once an operator sets a Refund Address or releases the held one with a `RETURN`.
 
 #### Scenario: Return ordered with a Refund Address
 - **WHEN** an operator orders the return of an Exchange that swept 0.5 BTC and whose payout failed, with a Refund Address on file
@@ -69,6 +73,10 @@ A rejected sell-back, a sell-back that leaves a tradable remainder once its Post
 #### Scenario: Remainder retried
 - **WHEN** Venue Order 2 sold 40 000 USDT of 49 950 and left a tradable remainder of 9 950 USDT, its Posting is recorded and an operator's retry is carried out
 - **THEN** Venue Order 3 selling 9 950 USDT is requested under `{exchangeId}:VENUE_ORDER_TRIGGERED:3`
+
+#### Scenario: Sell-back that sold nothing
+- **WHEN** Venue Order 2 completed having sold nothing and left a tradable remainder of 49 950 USDT
+- **THEN** the return stops in `VENUE_SELL_BACK_FAILED` with no Posting requested, and a retry requests Venue Order 3 selling 49 950 USDT
 
 #### Scenario: Rejected sell-back retried
 - **WHEN** Venue Order 2 failed and an operator's retry is carried out
