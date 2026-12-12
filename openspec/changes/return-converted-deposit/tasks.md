@@ -7,7 +7,7 @@
 ## 2. Domain: sell-back, Postings, shortfall and surplus
 
 - [x] 2.1 Sell-back result, timeout and retries (rejected, remainder, timed out), and its Posting with the withheld forward fees (`SellBackPostingRequested`, mapper entries)
-- [ ] 2.2 After the last sell-back Posting: shortfall (`WriteOffDue`, `VENUE_RETURN_SHORTFALL_TRIGGERED`), surplus (`VenueReturnSurplusPostingRequested`), or straight to the screening; their results, stops and retries
+- [x] 2.2 After the last sell-back Posting: shortfall (`WriteOffDue`, `VENUE_RETURN_SHORTFALL_TRIGGERED`), surplus (`VenueReturnSurplusPostingRequested`), or straight to the screening; their results, stops and retries
 - [ ] 2.3 `WriteOff` publishes `ShortfallWriteOffSettled` for a shortfall origin when posted or rejected; outbox entry and Workflow signal
 
 ## 3. Handler and Activities

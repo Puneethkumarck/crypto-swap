@@ -1,17 +1,31 @@
 package com.cryptoswap.exchange.domain.exchange.model.core;
 
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.EVEN_SELL_BACK;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.PART_FILLED_SELL_BACK;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.REMAINDER_SELL_BACK;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.SHORTFALL_REASON;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.SHORT_SELL_BACK;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.SOME_SELL_BACK_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.SOME_SELL_BACK_REMAINDER;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.SOME_SHORTFALL;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.SOME_SURPLUS;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.SURPLUS_SELL_BACK;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.UNFILLED_SELL_BACK;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sellBackPosted;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sellBackPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sellBackPostingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sellBackSettled;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sellBackSettledExchange;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sellBackTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sellingBackExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.shortfallOrigin;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.shortfallPendingExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.shortfallSettledExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.soldBackSettled;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.surplusPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.surplusPostingExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.surplusPostingFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.surplusPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.SOME_MARGIN;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_VENUE_FEES;
@@ -30,6 +44,10 @@ import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.events.SellBackPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnSurplusPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
+import com.cryptoswap.exchange.domain.writeoff.model.core.RecordWriteOff;
+import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffDue;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
@@ -272,6 +290,147 @@ class ExchangeSellBackTest {
 
       // then
       assertThat(actual).isEqualTo(Exchange.Stage.VENUE_SELL_BACK_POSTING_COMPLETED);
+    }
+  }
+
+  @Nested
+  class WhenSettlingTheYield {
+
+    @Test
+    void shouldWriteOffAShortfall() {
+      // when
+      var actual = soldBackSettled(sellBackPostedExchange(SHORT_SELL_BACK)).getLast();
+
+      // then
+      assertThat(actual).extracting(result -> result.exchange().getCurrentState(), ExchangeChangeResult::event)
+        .containsExactly(Exchange.Stage.VENUE_RETURN_SHORTFALL_TRIGGERED, new WriteOffDue(SOME_EXCHANGE_ID,
+          new RecordWriteOff(shortfallOrigin(SOME_EXCHANGE_ID), SOME_EXCHANGE_ID, null, SOME_SHORTFALL,
+            LedgerAccount.OWED_TO_GUESTS, SHORTFALL_REASON)));
+    }
+
+    @Test
+    void shouldPostASurplusToMargin() {
+      // when
+      var actual = soldBackSettled(sellBackPostedExchange(SURPLUS_SELL_BACK)).getLast();
+
+      // then
+      assertThat(actual).extracting(result -> result.exchange().getCurrentState(), ExchangeChangeResult::event)
+        .containsExactly(Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_TRIGGERED,
+          new VenueReturnSurplusPostingRequested(SOME_EXCHANGE_ID, surplusPostingReference(SOME_EXCHANGE_ID),
+            SOME_SURPLUS));
+    }
+
+    @Test
+    void shouldGoStraightOnToTheReturnWhenTheYieldMatchesTheSweep() {
+      // given
+      var even = sellBackPostedExchange(EVEN_SELL_BACK);
+
+      // when
+      var actual = List.of(even.sellBackSettlementSteps(SOME_SWEEP_CLOCK).isEmpty(), even.awaitsVenueReturnRequest());
+
+      // then
+      assertThat(actual).containsExactly(true, true);
+    }
+
+    @Test
+    void shouldCountTheSellBacksProceedsBeforeTheirFees() {
+      // when
+      var actual = sellBackPostedExchange(SHORT_SELL_BACK).sellBackYield();
+
+      // then
+      assertThat(actual).isEqualTo(btc("0.49"));
+    }
+
+    @Test
+    void shouldNotSettleBeforeTheRemainderIsSoldBack() {
+      // given
+      var partFilled = sellBackPosted(sellBackPostingExchange(PART_FILLED_SELL_BACK), PostingOutcome.POSTED)
+        .getLast().exchange();
+
+      // when
+      var actual = partFilled.sellBackSettlementSteps(SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldGoOnToTheReturnOnceTheShortfallIsPosted() {
+      // when
+      var actual = shortfallSettledExchange(true);
+
+      // then
+      assertThat(List.of(actual.getCurrentState(), actual.awaitsVenueReturnRequest())).containsExactly(
+        Exchange.Stage.VENUE_RETURN_SHORTFALL_COMPLETED, true);
+    }
+
+    @Test
+    void shouldStopWhenTheShortfallIsRejected() {
+      // when
+      var actual = shortfallSettledExchange(false);
+
+      // then
+      assertThat(List.of(actual.getCurrentState(), actual.isDelayed())).containsExactly(
+        Exchange.Stage.VENUE_RETURN_SHORTFALL_FAILED, true);
+    }
+
+    @Test
+    void shouldIgnoreTheResultOfAnotherWriteOff() {
+      // when
+      var actual = shortfallPendingExchange().shortfallResultSteps("another-origin", true, SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldRecordTheShortfallAgainUnderANumberedOriginOnARetry() {
+      // given
+      var ordered = shortfallSettledExchange(false).orderRecovery(new RecoveryOrder("retry-shortfall",
+        RecoveryAction.RETRY, "retry"), SOME_SWEEP_CLOCK).exchange();
+
+      // when
+      var actual = apply(ordered, ordered.retrySteps(SOME_MARGIN, SOME_SWEEP_CLOCK)).getFirst().event();
+
+      // then
+      assertThat(actual).isEqualTo(new WriteOffDue(SOME_EXCHANGE_ID, new RecordWriteOff(shortfallOrigin(
+        SOME_EXCHANGE_ID) + ":2", SOME_EXCHANGE_ID, null, SOME_SHORTFALL, LedgerAccount.OWED_TO_GUESTS,
+        SHORTFALL_REASON)));
+    }
+
+    @Test
+    void shouldGoOnToTheReturnOnceTheSurplusIsPosted() {
+      // when
+      var actual = surplusPostedExchange();
+
+      // then
+      assertThat(List.of(actual.getCurrentState(), actual.awaitsVenueReturnRequest())).containsExactly(
+        Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_COMPLETED, true);
+    }
+
+    @Test
+    void shouldStopARefusedSurplusPostingAndPostItUnderTheSecondReference() {
+      // given
+      var posting = surplusPostingExchange();
+      var refused = apply(posting, posting.surplusPostingSteps(surplusPostingReference(SOME_EXCHANGE_ID),
+        PostingOutcome.REFUSED, SOME_SWEEP_CLOCK)).getLast().exchange();
+
+      // when
+      var actual = retried(refused);
+
+      // then
+      assertThat(List.of(refused.getCurrentState().name(), actual.getCurrentState().name(),
+        actual.surplusPostingReference())).containsExactly("VENUE_RETURN_SURPLUS_POSTING_FAILED",
+          "VENUE_RETURN_SURPLUS_POSTING_TRIGGERED", surplusPostingReference(SOME_EXCHANGE_ID) + ":2");
+    }
+
+    @Test
+    void shouldPostATimedOutSurplusAgainUnderTheSameReference() {
+      // when
+      var actual = retried(surplusPostingFailedExchange()).surplusPostingReference();
+
+      // then
+      assertThat(actual).isEqualTo(surplusPostingReference(SOME_EXCHANGE_ID));
     }
   }
 
