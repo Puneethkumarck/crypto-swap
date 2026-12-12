@@ -1,7 +1,7 @@
 ## 1. Domain
 
-- [ ] 1.1 `ExtraDeposit.dropLoss()`: a `RecordWriteOff` (`LOSSES` debit, `CUSTODY` credit, deposit amount, Exchange ID, origin `{exchangeId}:X{hash}:DROPPED`) when `droppedAt` is set and the return completed; empty when the return is requested, failed or absent, or no drop is reported. Unit tests in `ExtraDepositTest`
-- [ ] 1.2 `UnassignedDeposit.dropLoss()`: the same for its Deposit Address with origin `{key}:DROPPED`, present only in `RETURN_COMPLETED` and `RETURN_POSTING_*` with a drop reported. Unit tests in `UnassignedDepositTest`
+- [x] 1.1 `ExtraDeposit.dropLoss()`: a `RecordWriteOff` (`LOSSES` debit, `CUSTODY` credit, deposit amount, Exchange ID, origin `{exchangeId}:X{hash}:DROPPED`) when `droppedAt` is set and the return completed; empty when the return is requested, failed or absent, or no drop is reported. Unit tests in `ExtraDepositTest`
+- [x] 1.2 `UnassignedDeposit.dropLoss()`: the same for its Deposit Address with origin `{key}:DROPPED`, present only in `RETURN_COMPLETED` and `RETURN_POSTING_*` with a drop reported. Unit tests in `UnassignedDepositTest`
 
 ## 2. Handlers
 

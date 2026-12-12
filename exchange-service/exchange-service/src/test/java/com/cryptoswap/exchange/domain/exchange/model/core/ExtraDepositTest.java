@@ -39,6 +39,7 @@ import com.cryptoswap.exchange.domain.exchange.model.ledger.EntrySide;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
 import com.cryptoswap.exchange.domain.statemachine.StateMachine;
+import com.cryptoswap.exchange.domain.writeoff.model.core.RecordWriteOff;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
@@ -2468,6 +2469,83 @@ class ExtraDepositTest {
       assertThat(withStatus(ExtraDepositTest.posted(), ExtraDeposit.Status.CLOSED).restartsTheCooldown()).isFalse();
       assertThat(withStatus(posted(cryptoAmount("0.0001", Asset.BTC)), ExtraDeposit.Status.CLOSED)
         .restartsTheCooldown()).isFalse();
+    }
+  }
+
+  @Nested
+  class WhenDroppedAfterItsReturn {
+
+    private ExtraDeposit returned() {
+      var triggered = returnTriggered();
+      return last(triggered, triggered.transferSteps(PREFIX + ":RETURN:1",
+        new TransferResult(TransferOutcome.COMPLETED, RETURN_HASH, null), SOME_DEPOSIT_CLOCK));
+    }
+
+    private ExtraDeposit dropped(ExtraDeposit deposit) {
+      return last(deposit, deposit.droppedSteps(SOME_DEPOSIT_CLOCK));
+    }
+
+    @Test
+    void shouldOweAWriteOffOfTheDepositCreditingCustodyOnceTheReturnWentOut() {
+      // given
+      var dropped = dropped(returned());
+      var expected = new RecordWriteOff(PREFIX + ":DROPPED", SOME_EXCHANGE_ID, null, eth("1.25"),
+        LedgerAccount.CUSTODY, ExtraDeposit.DROPPED_AFTER_RETURN);
+
+      // when
+      var actual = dropped.dropLoss();
+
+      // then
+      assertThat(actual).contains(expected);
+    }
+
+    @Test
+    void shouldOweTheSameWriteOffWhenTheReturnCompletesAfterTheDrop() {
+      // given
+      var droppedInFlight = dropped(returnTriggered());
+      var completed = last(droppedInFlight, droppedInFlight.transferSteps(PREFIX + ":RETURN:1",
+        new TransferResult(TransferOutcome.COMPLETED, RETURN_HASH, null), SOME_DEPOSIT_CLOCK));
+
+      // when
+      var actual = completed.dropLoss();
+
+      // then
+      assertThat(actual).map(RecordWriteOff::origin).contains(PREFIX + ":DROPPED");
+    }
+
+    @Test
+    void shouldOweNothingForAReturnStillInFlight() {
+      // given
+      var droppedInFlight = dropped(returnTriggered());
+
+      // when
+      var actual = droppedInFlight.dropLoss();
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldOweNothingForAFailedReturn() {
+      // given
+      var droppedInFlight = dropped(returnTriggered());
+      var failed = last(droppedInFlight, droppedInFlight.transferSteps(PREFIX + ":RETURN:1",
+        new TransferResult(TransferOutcome.FAILED, null, null), SOME_DEPOSIT_CLOCK));
+
+      // when
+      var actual = failed.dropLoss();
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldOweNothingForAReturnWithNoDrop() {
+      // when
+      var actual = returned().dropLoss();
+
+      // then
+      assertThat(actual).isEmpty();
     }
   }
 }

@@ -26,6 +26,7 @@ import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.statemachine.StateMachine;
 import com.cryptoswap.exchange.domain.statemachine.StateProvider;
+import com.cryptoswap.exchange.domain.writeoff.model.core.RecordWriteOff;
 import com.github.f4b6a3.uuid.UuidCreator;
 import lombok.Builder;
 import java.math.BigDecimal;
@@ -76,6 +77,8 @@ public record ExtraDeposit(
   public static final String DEPOSIT_RETURNED = "Extra deposit returned";
   public static final String DEPOSIT_DROPPED = "Extra deposit dropped";
   public static final String RETURN_FAILED_FEE = "Extra deposit return failed";
+  public static final String DROPPED_AFTER_RETURN = "Extra deposit dropped after its return was sent";
+  private static final String DROPPED_ORIGIN = "DROPPED";
   private static final String REFUSED = "ledger-service refused the Posting";
   private static final String DROPPED_REASON = "The custody vendor reports the transfer dropped";
   private static final String NO_REFUND_ADDRESS = "The Exchange has no Refund Address on file";
@@ -625,6 +628,14 @@ public record ExtraDeposit(
 
   public boolean isConfirmed() {
     return confirmations >= requiredConfirmations;
+  }
+
+  public Optional<RecordWriteOff> dropLoss() {
+    if (!isReportedDropped() || depositReturn == null || depositReturn.state() != TransferState.COMPLETED) {
+      return Optional.empty();
+    }
+    return Optional.of(new RecordWriteOff(exchangeId + ":" + REFERENCE_MARK + referenceHash() + ":" + DROPPED_ORIGIN,
+      exchangeId, null, amount, LedgerAccount.CUSTODY, DROPPED_AFTER_RETURN));
   }
 
   public boolean returnWasSent() {

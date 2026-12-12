@@ -21,6 +21,7 @@ import com.cryptoswap.exchange.domain.statemachine.StateProvider;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.UnassignedDepositChangeResult;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
+import com.cryptoswap.exchange.domain.writeoff.model.core.RecordWriteOff;
 import com.github.f4b6a3.uuid.UuidCreator;
 import lombok.Builder;
 import java.time.Clock;
@@ -59,6 +60,8 @@ public record UnassignedDeposit(
   public static final String DEPOSIT_RETURNED = "Unassigned deposit returned";
   public static final String DEPOSIT_DROPPED = "Unassigned deposit dropped";
   public static final String DEPOSIT_RETURN_FAILED = "Unassigned deposit return failed";
+  public static final String DROPPED_AFTER_RETURN = "Unassigned deposit dropped after its return was sent";
+  private static final String DROPPED_ORIGIN = "DROPPED";
   private static final String DROPPED_REASON = "The custody vendor reports the transfer dropped";
   private static final String DEPOSIT_DROPPED_SEGMENT = "DEPOSIT_DROPPED";
 
@@ -66,6 +69,8 @@ public record UnassignedDeposit(
     CONFIRMING, CONFIRMED, DROPPED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, RETURN_TRIGGERED, RETURN_COMPLETED, RETURN_FAILED, RETURN_POSTING_TRIGGERED, RETURN_POSTING_COMPLETED, RETURN_POSTING_FAILED, DROP_POSTING_TRIGGERED, DROP_POSTING_COMPLETED, DROP_POSTING_FAILED, RETURN_FEE_POSTING_TRIGGERED, RETURN_FEE_POSTING_COMPLETED, RETURN_FEE_POSTING_FAILED
   }
 
+  private static final Set<Status> RETURN_WENT_OUT = EnumSet.of(Status.RETURN_COMPLETED,
+    Status.RETURN_POSTING_TRIGGERED, Status.RETURN_POSTING_COMPLETED, Status.RETURN_POSTING_FAILED);
   private static final Set<Status> POSTED_WITH_NO_RETURN_IN_FLIGHT = EnumSet.of(Status.DEPOSIT_POSTING_COMPLETED,
     Status.RETURN_FAILED, Status.RETURN_FEE_POSTING_COMPLETED);
 
@@ -203,6 +208,14 @@ public record UnassignedDeposit(
 
   public boolean hasItsConfirmations() {
     return confirmations >= requiredConfirmations;
+  }
+
+  public Optional<RecordWriteOff> dropLoss() {
+    if (!reportedDropped() || !RETURN_WENT_OUT.contains(getCurrentState())) {
+      return Optional.empty();
+    }
+    return Optional.of(new RecordWriteOff(key() + ":" + DROPPED_ORIGIN, null, depositAddress, amount,
+      LedgerAccount.CUSTODY, DROPPED_AFTER_RETURN));
   }
 
   public boolean isReturnable() {
