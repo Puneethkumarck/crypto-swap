@@ -4,6 +4,7 @@ import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.bearer;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchangeResponseOf;
+import static com.cryptoswap.exchange.test.fixtures.PartConvertedReturnFixtures.uniquePartConvertedAtTheCapExchange;
 import static com.cryptoswap.exchange.test.fixtures.PartConvertedReturnFixtures.uniquePartConvertedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.uniquePayoutRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.uniquePayoutTimedOutExchange;
@@ -161,6 +162,21 @@ class RecoveryOrderControllerIntegrationTest extends RestControllerAbstractTest 
     assertThat(actionsOn(partConverted)).extracting(OperatorActionResponse::action)
       .containsExactly(OperatorActionType.RETURN_FROM_VENUE);
     assertThat(recoverySignals(partConverted)).isEqualTo(1);
+  }
+
+  @Test
+  void shouldRecordAReturnOfADepositPartConvertedBeforeTheCap() throws Exception {
+    // given
+    var capped = exchanges.save(uniquePartConvertedAtTheCapExchange());
+
+    // when
+    var result = order(capped.publicId(), "recovery-capped-return", RecoveryAction.RETURN);
+
+    // then
+    assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+    assertThat(exchanges.findByPublicId(capped.publicId())).get().usingRecursiveComparison()
+      .ignoringFields("version", "recoveries.orderedAt")
+      .isEqualTo(capped.orderRecovery(returnOrder("recovery-capped-return"), Clock.systemUTC()).exchange());
   }
 
   @Test

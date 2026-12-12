@@ -361,6 +361,7 @@ class RecoveryBusinessTest extends BusinessTest {
     helper.publishRefused(postingWith(created, pending.id() + ":WRITE_OFF_POSTING_TRIGGERED"));
     await().atMost(PATIENCE).until(() -> writeOffs.writeOffOf(pending.origin()).orElseThrow().status(),
       WriteOffStatus.POSTING_FAILED::equals);
+    assertThat(addressScreeningTopic.readToEnd(keyedBy(created))).isEmpty();
     writeOffs.retryPosting(pending.id(), "Ledger fixed");
     helper.publishPosted(postingWith(created, pending.id() + ":WRITE_OFF_POSTING_TRIGGERED:2"));
     addressScreeningTopic.await(keyedBy(created), 1, PATIENCE);

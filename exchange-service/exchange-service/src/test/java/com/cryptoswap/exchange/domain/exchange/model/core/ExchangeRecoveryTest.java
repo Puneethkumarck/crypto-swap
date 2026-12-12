@@ -1275,13 +1275,16 @@ class ExchangeRecoveryTest {
     void shouldSellBackAfterAStopAtTheCap() {
       // given
       var ordered = ordered(partConvertedAtTheCapExchange(), SOME_RETURN_ORDER);
+      var entered = withStages(ordered.toBuilder().refundReason(RefundReason.EXCHANGE_FAILED).build(),
+        Exchange.Stage.VENUE_SELL_BACK_TRIGGERED);
+      var expected = carriedOut(entered.toBuilder().venueOrders(List.of(ordered.venueOrders().getFirst(),
+        VenueOrder.requested(2, SECOND_ORDER_REFERENCE, PART_SELL_BACK_AMOUNT, Asset.BTC))).build());
 
       // when
       var actual = apply(ordered, ordered.sellBackSteps(SOME_SWEEP_CLOCK)).getLast().exchange();
 
       // then
-      assertThat(actual.lastSellBack()).isEqualTo(VenueOrder.requested(2, SECOND_ORDER_REFERENCE,
-        PART_SELL_BACK_AMOUNT, Asset.BTC));
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
     }
 
     @Test
@@ -1320,13 +1323,16 @@ class ExchangeRecoveryTest {
       var ordered = ordered(partConvertedWithoutRefundAddressExchange(), SOME_RETURN_ORDER);
       var missing = apply(ordered, ordered.sellBackSteps(SOME_SWEEP_CLOCK)).getLast().exchange();
       var given = missing.setRefundAddress(SOME_REFUND_ADDRESS_ORDER).exchange();
+      var expected = withStages(given, Exchange.Stage.VENUE_SELL_BACK_TRIGGERED).toBuilder()
+        .venueOrders(List.of(given.venueOrders().get(0), given.venueOrders().get(1),
+          VenueOrder.requested(3, venueOrderReference(SOME_EXCHANGE_ID, 3), PART_SELL_BACK_AMOUNT, Asset.BTC)))
+        .build();
 
       // when
       var actual = apply(given, given.sellBackSteps(SOME_SWEEP_CLOCK)).getLast().exchange();
 
       // then
-      assertThat(actual.lastSellBack()).isEqualTo(VenueOrder.requested(3, venueOrderReference(SOME_EXCHANGE_ID, 3),
-        PART_SELL_BACK_AMOUNT, Asset.BTC));
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
     }
 
     @Test

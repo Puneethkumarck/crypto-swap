@@ -90,7 +90,7 @@ Once the last sell-back's Posting is recorded with no tradable remainder, the yi
 - **THEN** the yield is 0.48 BTC (0.29 sold back and 0.19 never sold), one write-off of 0.02 BTC is `PENDING`, and the 0.01 BTC stays in `MARGIN`
 
 ### Requirement: The converted return replays recorded histories
-The Workflow change SHALL be guarded by `Workflow.getVersion` and SHALL replay every recorded history (ADR-0030). New histories SHALL cover a return with a shortfall, a sell-back retried, a write-off rejected then retried, a part-converted deposit returned after a rejected order, and a deposit returned after a stop at the cap. The recorded returns before any conversion SHALL still replay into the return with no sell-back. Each Activity of the return SHALL change state once when run twice (ADR-0011).
+Each return branch of the Workflow SHALL record a `Workflow.getVersion` marker on entry and SHALL replay every recorded history (ADR-0030); a recorded history takes the branch its recorded Activity results chose. New histories SHALL cover a return with a shortfall, a sell-back retried, a write-off rejected then retried, a part-converted deposit returned after a rejected order, and a deposit returned after a stop at the cap. The recorded returns before any conversion SHALL still replay into the return with no sell-back. Each Activity of the return SHALL change state once when run twice (ADR-0011).
 
 #### Scenario: Replay
 - **WHEN** `ExchangeWorkflowReplayTest` runs

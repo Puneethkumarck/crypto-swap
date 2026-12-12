@@ -38,7 +38,6 @@ import lombok.NoArgsConstructor;
 public final class PartConvertedReturnFixtures {
 
   public static final CryptoAmount PART_SELL_BACK_AMOUNT = eth("4.7952");
-  public static final CryptoAmount PART_UNSOLD = btc("0.19");
   public static final VenueOrderResult SHORT_PART_SELL_BACK = VenueOrderResult.completed(SOME_BINANCE_ORDER_ID,
     PART_SELL_BACK_AMOUNT, eth("0"), eth("0"), btc("0.29"), btc("0.00029"));
   public static final CryptoAmount PART_SHORTFALL = btc("0.02");
@@ -87,10 +86,17 @@ public final class PartConvertedReturnFixtures {
   }
 
   public static Exchange uniquePartConvertedExchange() {
+    return settled(ordering(uniqueFirstOrderPostedExchange(), 2), 2, FAILED_ORDER);
+  }
+
+  public static Exchange uniquePartConvertedAtTheCapExchange() {
+    return uniqueFirstOrderPostedExchange().stopAtVenueOrderCap(SOME_SWEEP_CLOCK).exchange();
+  }
+
+  private static Exchange uniqueFirstOrderPostedExchange() {
     var posting = uniqueSweepPostingExchange();
     var sweepPosted = new ExchangeStateUpdater().apply(posting, posting.sweepPostingSteps(PostingOutcome.POSTED,
       SOME_SWEEP_CLOCK)).getLast().exchange();
-    var firstPosted = posted(posting(settled(ordering(sweepPosted, 1), 1, PART_FILLED_ORDER), 1), 1);
-    return settled(ordering(firstPosted, 2), 2, FAILED_ORDER);
+    return posted(posting(settled(ordering(sweepPosted, 1), 1, PART_FILLED_ORDER), 1), 1);
   }
 }
