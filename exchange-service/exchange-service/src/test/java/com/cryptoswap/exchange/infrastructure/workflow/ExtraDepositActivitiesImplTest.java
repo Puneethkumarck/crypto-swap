@@ -7,6 +7,7 @@ import static org.mockito.BDDMockito.then;
 
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.ExtraDepositStepper;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.TransferSignalMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,5 +39,19 @@ class ExtraDepositActivitiesImplTest {
 
     // then
     then(stepper).should().wakeUp(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK.instant());
+  }
+
+  @Test
+  void shouldApplyAScreeningDecisionThroughTheStepper() {
+    // given
+    var reference = SOME_EXCHANGE_ID + ":X0123456789:ADDRESS:1";
+
+    // when
+    activities.applyScreening(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, new ScreeningSignal(reference,
+      ScreeningDecision.REFUSE));
+
+    // then
+    then(stepper).should().applyScreening(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference, ScreeningDecision.REFUSE);
+    then(commandHandler).shouldHaveNoInteractions();
   }
 }

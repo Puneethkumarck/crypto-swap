@@ -711,6 +711,19 @@ class ExchangeExtraDepositTest {
     }
 
     @Test
+    void shouldLetAnotherRefundAddressBeSetOnceTheRefundScreeningTimedOut() {
+      // given
+      var asked = due(screened(finishedCoolingExchange(), ScreeningDecision.PROCEED), SOME_COOLDOWN_START_CLOCK);
+
+      // when
+      var actual = asked.extraDepositTimedOut(EXTRA_TRANSFER_ID, awaited(asked)).exchange();
+
+      // then
+      assertThat(record(actual).getCurrentState()).isEqualTo(ExtraDeposit.Status.REFUND_SCREENING_TRIGGERED);
+      assertThat(actual.refundAddressSettable()).isTrue();
+    }
+
+    @Test
     void shouldTellARecordInTheRefundScreeningOfAnotherAddress() {
       // given
       var stopped = refundScreeningStopped(finishedCoolingExchange());

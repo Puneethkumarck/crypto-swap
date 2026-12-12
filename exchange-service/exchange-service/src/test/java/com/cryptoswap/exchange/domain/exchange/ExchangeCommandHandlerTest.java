@@ -63,7 +63,6 @@ import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.SOME_CO
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.SOME_COOLDOWN_REFUND_FEE;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownRefundScreeningReference;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownScreeningReference;
-import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.refundScreened;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.sameAssetSeen;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withClosedConfirmingExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withConfirmingExtraDeposit;
@@ -304,12 +303,15 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -5060,10 +5062,9 @@ class ExchangeCommandHandlerTest {
     void shouldRequestTheRefundScreeningOnceWhenTheNextStepRunsTwice() {
       // given
       var screened = withScreenedCooldownDeposit(finishedCoolingExchange());
-      var refunding = new ExchangeStateUpdater()
-        .apply(screened,
-          screened.extraDepositDueSteps(EXTRA_TRANSFER_ID, SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_START_CLOCK))
-        .getLast().exchange();
+      var changes = new ExchangeStateUpdater().apply(screened,
+        screened.extraDepositDueSteps(EXTRA_TRANSFER_ID, SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_START_CLOCK));
+      var refunding = changes.getLast().exchange();
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screened), Optional.of(refunding));
       given(exchanges.save(refunding)).willReturn(refunding);
 
@@ -5073,8 +5074,17 @@ class ExchangeCommandHandlerTest {
 
       // then
       then(exchanges).should().save(refunding);
-      then(eventPublisher).should().publish(any(AddressScreeningRequested.class));
-      then(eventPublisher).should(never()).publish(any(ExtraDepositReturnRequested.class));
+      then(eventPublisher).should().publish(new AddressScreeningRequested(SOME_EXCHANGE_ID,
+        cooldownRefundScreeningReference(screened, 1), Asset.BTC, SOME_REFUND_ADDRESS));
+      shouldHavePublishedOnly(changes);
+    }
+
+    private void shouldHavePublishedOnly(List<ExchangeChangeResult> changes) {
+      var published = new ArrayList<@Nullable StateChangedEvent>();
+      changes.forEach(change -> published.add(change.event()));
+      published.stream().distinct().forEach(event -> then(eventPublisher)
+        .should(times(Collections.frequency(published, event))).publish(event));
+      then(eventPublisher).shouldHaveNoMoreInteractions();
     }
 
     @Test
@@ -5082,10 +5092,12 @@ class ExchangeCommandHandlerTest {
       // given
       var screening = withRefundScreeningCooldownDeposit(finishedCoolingExchange());
       var fee = RefundFeeQuote.of(SOME_COOLDOWN_REFUND_FEE);
-      var refunding = refundScreened(screening, ScreeningDecision.PROCEED, fee);
+      var reference = cooldownRefundScreeningReference(screening, 1);
+      var changes = new ExchangeStateUpdater().apply(screening, screening.extraDepositScreenedSteps(EXTRA_TRANSFER_ID,
+        reference, ScreeningDecision.PROCEED, fee, SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_START_CLOCK));
+      var refunding = changes.getLast().exchange();
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screening), Optional.of(refunding));
       given(exchanges.save(refunding)).willReturn(refunding);
-      var reference = cooldownRefundScreeningReference(screening, 1);
 
       // when
       handlerAt(SOME_COOLDOWN_START_CLOCK).applyExtraDepositScreening(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference,
@@ -5094,20 +5106,25 @@ class ExchangeCommandHandlerTest {
         ScreeningDecision.PROCEED, fee);
 
       // then
-      assertThat(refunding.requireExtraDeposit(EXTRA_TRANSFER_ID).getCurrentState())
-        .isEqualTo(ExtraDeposit.Status.RETURN_TRIGGERED);
       then(exchanges).should().save(refunding);
-      then(eventPublisher).should().publish(any(ExtraDepositReturnRequested.class));
+      then(eventPublisher).should().publish(new ExtraDepositReturnRequested(SOME_EXCHANGE_ID,
+        refunding.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow(), EXTRA_TRANSFER_ID,
+        screening.depositAddress(), SOME_REFUND_ADDRESS,
+        Objects.requireNonNull(refunding.requireExtraDeposit(EXTRA_TRANSFER_ID).depositReturn()).amount()));
+      shouldHavePublishedOnly(changes);
     }
 
     @Test
     void shouldStopTheRefundOnceAndReportItAtErrorWhenTheRefundAddressIsRefusedTwice(CapturedOutput output) {
       // given
       var screening = withRefundScreeningCooldownDeposit(finishedCoolingExchange());
-      var stopped = refundScreened(screening, ScreeningDecision.REFUSE, RefundFeeQuote.NOT_READ);
+      var reference = cooldownRefundScreeningReference(screening, 1);
+      var changes = new ExchangeStateUpdater().apply(screening, screening.extraDepositScreenedSteps(EXTRA_TRANSFER_ID,
+        reference, ScreeningDecision.REFUSE, RefundFeeQuote.NOT_READ, SOME_ADDRESS_COOLDOWN,
+        SOME_COOLDOWN_START_CLOCK));
+      var stopped = changes.getLast().exchange();
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screening), Optional.of(stopped));
       given(exchanges.save(stopped)).willReturn(stopped);
-      var reference = cooldownRefundScreeningReference(screening, 1);
 
       // when
       handlerAt(SOME_COOLDOWN_START_CLOCK).applyExtraDepositScreening(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference,
@@ -5116,11 +5133,8 @@ class ExchangeCommandHandlerTest {
         ScreeningDecision.REFUSE, RefundFeeQuote.NOT_READ);
 
       // then
-      assertThat(stopped.requireExtraDeposit(EXTRA_TRANSFER_ID).getCurrentState())
-        .isEqualTo(ExtraDeposit.Status.REFUND_SCREENING_FAILED);
       then(exchanges).should().save(stopped);
-      then(eventPublisher).should(never()).publish(any(ExtraDepositReturnRequested.class));
-      then(eventPublisher).should(never()).publish(any(AddressScreeningRequested.class));
+      shouldHavePublishedOnly(changes);
       assertThat(output).containsOnlyOnce("ERROR").contains("Screening holds or refuses the Refund Address");
     }
 

@@ -88,7 +88,7 @@ The Exchange's wrapper passes the address cooldown, since a `NOTHING_TO_REFUND` 
 
 ### Another address for a stopped record
 
-`Exchange.refundAddressSettable()` admits an operator's address when a record is in `REFUND_SCREENING_FAILED` and `!refundUnderWayForAddressOnFile()`. The second condition keeps the Exchange's own in-flight refund screening from having its address replaced under it. `awaitsRefundAddress()`, which the Guest's route and the notices read, is not widened. `extraDepositsToldOfRefundAddress(after)` also answers `ExtraDepositChanged` for each record in `REFUND_SCREENING_TRIGGERED` or `_FAILED` when the address on file changed. The record's next `next` then screens the new address under the next number, and a decision for the old one changes nothing. The Exchange's own Stage gets no signal from this path unless `setRefundAddress` already gave it one.
+`Exchange.refundAddressSettable()` admits an operator's address when a record is in `REFUND_SCREENING_FAILED`, or in a `REFUND_SCREENING_TRIGGERED` whose screening timed out, and `!refundUnderWayForAddressOnFile()`. The second condition keeps the Exchange's own in-flight refund screening from having its address replaced under it. `awaitsRefundAddress()`, which the Guest's route and the notices read, is not widened. `extraDepositsToldOfRefundAddress(after)` also answers `ExtraDepositChanged` for each record in `REFUND_SCREENING_TRIGGERED` or `_FAILED` when the address on file changed. The record's next `next` then screens the new address under the next number, and a decision for the old one changes nothing. The Exchange's own Stage gets no signal from this path unless `setRefundAddress` already gave it one.
 
 ### Logs
 

@@ -504,7 +504,8 @@ public record ExtraDeposit(
   }
 
   public boolean refundScreeningStopped() {
-    return kind == Kind.COOLDOWN && getCurrentState() == Status.REFUND_SCREENING_FAILED;
+    return kind == Kind.COOLDOWN && (getCurrentState() == Status.REFUND_SCREENING_FAILED
+      || (getCurrentState() == Status.REFUND_SCREENING_TRIGGERED && delayed));
   }
 
   public boolean screensRefundAddress() {
