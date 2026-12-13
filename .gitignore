@@ -12,3 +12,8 @@ openspec/changes/archive/
 
 # Local copy of the engineering standards (Claude artifacts); bin/save-standards.py writes it.
 docs/agents/standards/
+
+# Laptop runs of the whole system (local/sandbox.sh): logs and process IDs.
+local/.run/
+# Written by the website's Next.js dev server on start.
+website/AGENTS.md

@@ -26,7 +26,7 @@ application:
     target: ${TEMPORAL_TARGET:localhost:7233}
   clients:
     venue-service:
-      url: ${VENUE_SERVICE_URL:http://localhost:8071}
+      url: ${VENUE_SERVICE_URL:http://localhost:8072}
     custody-service:
       url: ${CUSTODY_SERVICE_URL:http://localhost:8071}
     compliance:
