@@ -24,7 +24,7 @@ Each role has a light value and a dark value. The dark set applies when the devi
 | `--color-surface` | Cards and form controls | `#ffffff` | `#18211f` |
 | `--color-text` | Body text and headings | `#16201e` | `#e6eceb` |
 | `--color-text-muted` | Labels, terms, notes, footer links | `#4b5755` | `#a3b0ad` |
-| `--color-border-control` | Border of inputs, selects and the copy button | `#7a8683` | `#76837f` |
+| `--color-border-control` | Border of inputs, selects and secondary buttons | `#7a8683` | `#76837f` |
 | `--color-accent` | Primary button fill, links, the wordmark's "swap" | `#0f766e` | `#2dd4bf` |
 | `--color-accent-hover` | Primary button fill on hover | `#115e59` | `#5eead4` |
 | `--color-on-accent` | Text on the accent fill | `#ffffff` | `#0e1413` |
@@ -60,7 +60,7 @@ To add a colour, add the token in both sets, declare its pair as a `/* contrast:
   | --- | --- | --- |
   | `--font-size-sm` | 0.875rem | Labels, terms, notes, footer |
   | `--font-size-base` | 1rem | Body and controls |
-  | `--font-size-amount` | 1.125rem | Amounts and values in a details list |
+  | `--font-size-amount` | 1.125rem | Amounts, and the other values in a details list, which share their markup today; addresses keep the code size and regular weight |
   | `--font-size-heading` | 1.25rem | Section headings (`h2`) |
   | `--font-size-wordmark` | 1.25rem | The wordmark |
   | `--font-size-display` | clamp(1.75rem, 5vw, 2.5rem) | The page heading (`h1`) |
@@ -73,12 +73,12 @@ To add a colour, add the token in both sets, declare its pair as a `/* contrast:
 
 - **Wordmark:** the text "crypto-swap" in Inter semibold, with the accent on "swap", in the site header as a link to `/`. It has no image file and is not a heading.
 - **Primary button:** accent fill, on-accent text, 8px radius (`--radius-control`), at least 44px tall, weight 600, and the hover colour on hover. A disabled button is shown at 60% opacity. No pill shape and no shadow.
-- **Copy button:** outlined. Surface fill, accent text and a control border. It takes the hover fill on hover.
+- **Secondary button:** outlined. Surface fill, accent text and a control border, and the hover fill on hover. Used for a secondary action: the copy buttons, Back on the review, and Scan QR code / Stop scanning. Approve and Decline on the status page are an equal choice, so both stay primary.
 - **Inputs and selects:** surface fill, a 1px `--color-border-control` border, 8px radius and at least 44px tall. An invalid field (`aria-invalid="true"`) takes the danger border, and its message sits below in danger text.
 - **Focus:** every link, button and field shows a 2px `--color-focus` outline with a 2px offset on `:focus-visible`. No rule removes it.
 - **Card:** surface fill, 12px radius (`--radius-card`), no border and no shadow, with padding `--space-5`. Cards are the form's two sides, the review, the created Exchange, the deposit instructions, each status panel, the status summary and each tracked Exchange.
-- **Warning:** warning surface with a 4px warning strip on the left and an 8px radius. It is used for "save this link", the deposit warnings and the legal placeholder.
-- **Deposit QR code:** black modules on white, inside its four-module quiet zone, in both themes, so that any wallet can scan it. Its colours are not theme tokens.
+- **Warning:** warning surface with a 4px warning strip on the left and an 8px radius. It is used for "save this link", the deposit warnings (the network warning among them) and the legal placeholder.
+- **Deposit QR code:** black modules on white, inside its four-module quiet zone, in both themes, so that any wallet can scan it. Its modules and background are drawn black on white in the SVG itself, and the card behind it uses `--color-white`, which has the same value in both themes.
 
 ## 5. Layout principles
 
@@ -98,7 +98,7 @@ The remaining tokens:
 | `--focus-ring-width` | 2px | Focus outline |
 | `--focus-ring-offset` | 2px | Gap between a control and its focus outline |
 | `--control-min-height` | 2.75rem (44px) | Least height of a button or field |
-| `--font-family-base` | Inter, then `system-ui, sans-serif` | All text |
+| `--font-family-fallback` | `system-ui, sans-serif` | Text before Inter loads, or where it is missing. Inter itself is `--font-inter`, which next/font sets on `<body>` |
 | `--font-family-mono` | The system monospace stack | Inline code and addresses |
 | `--link-underline-offset` | 0.2em | Gap under a link's underline |
 | `--width-qr` | 14rem | Widest the deposit QR code is drawn |
@@ -137,7 +137,7 @@ When you build or change a website page:
 
 1. Use the role tokens in section 2 and the scales in sections 3 and 5. Do not write a raw value.
 2. Put an actionable block in a card, a warning in the warning style, and an error in danger text under its field.
-3. Use the primary button for the one main action of a block. Use the copy button style beside a value.
+3. Use the primary button for the main action of a block, and the secondary button for the others and beside a value.
 4. Set amounts in tabular figures, larger than their term.
 5. Check both themes. Run the website unit tests: `design-tokens.test.ts` (tokens and contrast) and `money-path-a11y.test.tsx` (axe) must pass.
 6. If the design needs a value the tokens lack, add the token here and in the stylesheet in the same change.

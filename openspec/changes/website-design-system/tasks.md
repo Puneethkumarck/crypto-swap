@@ -30,4 +30,4 @@
 
 - [x] 6.1 Run `make fast` and verify it exits 0 with no existing website test edited (`git diff origin/main --stat -- 'website/**/*.test.*'` lists only new test files)
 - [x] 6.2 Commit
-- [ ] 6.3 Take before (from `origin/main`) and after screenshots of `/`, a status page and `/track` at 360px and 1280px in light and dark with headless Chrome against `next dev` and a stub of the Guest API; check that no page scrolls sideways at 360px; push them to a `pr-assets/216` branch for the PR body
+- [x] 6.3 Take before (from `origin/main`) and after screenshots of `/`, a status page and `/track` at 360px and 1280px in light and dark with headless Chrome against `next dev` and a stub of the Guest API; check that no page scrolls sideways at 360px; push them to a `pr-assets/216` branch for the PR body

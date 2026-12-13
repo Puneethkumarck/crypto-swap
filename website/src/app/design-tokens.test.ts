@@ -10,6 +10,20 @@ const STYLESHEET = readFileSync(join(process.cwd(), "src/app/globals.css"), "utf
 const DARK_MEDIA = "@media (prefers-color-scheme: dark)";
 const THRESHOLDS = { text: 4.5, ui: 3 } as const;
 
+// Words a colour-bearing declaration may hold besides var(): border styles and values that set no colour.
+const COLOURLESS_WORDS = new Set([
+  "solid",
+  "dashed",
+  "dotted",
+  "none",
+  "transparent",
+  "currentcolor",
+  "inherit",
+  "initial",
+  "unset",
+  "auto",
+]);
+
 type Kind = keyof typeof THRESHOLDS;
 type Pair = { kind: Kind; foreground: string; background: string };
 
@@ -124,15 +138,31 @@ describe("design tokens", () => {
 
   it("states no raw colour or length outside the token blocks", () => {
     const rest = rulesOutsideTokens(STYLESHEET);
-    const raw = [...rest.matchAll(/#[0-9a-fA-F]{3,8}\b|\b(?:rgb|hsl)a?\(|(?<![\w-])\d*\.?\d+(?:px|rem|em)\b/g)].map(
-      (match) => match[0],
-    );
+    const raw = [
+      ...rest.matchAll(
+        /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\(|(?<![\w])-?\d*\.?\d+(?:px|rem|em|vw|vh|vmin|vmax|ch|ex|pt|cm|mm)\b/g,
+      ),
+    ].map((match) => match[0]);
 
     expect(raw).toEqual([]);
   });
 
+  it("names no colour by keyword outside the token blocks", () => {
+    const keywords = [...rulesOutsideTokens(STYLESHEET).matchAll(/([\w-]+)\s*:\s*([^;{}]+);/g)]
+      .filter(([, property]) => /(?:^|-)(?:color|background|fill|stroke|border|outline|shadow)(?:-|$)/.test(property!))
+      .flatMap(([, property, value]) =>
+        (value!.replace(/var\([^)]*\)/g, "").match(/[a-zA-Z][\w-]*/g) ?? [])
+          .filter((word) => !COLOURLESS_WORDS.has(word.toLowerCase()))
+          .map((word) => `${property}: ${word}`),
+      );
+
+    expect(keywords).toEqual([]);
+  });
+
   it("never removes the focus outline", () => {
-    expect(rulesOutsideTokens(STYLESHEET)).not.toMatch(/outline:\s*(?:none|0)\s*;/);
+    expect(rulesOutsideTokens(STYLESHEET)).not.toMatch(
+      /outline(?:-style|-width|-color)?\s*:\s*(?:none|0|transparent)\b/,
+    );
   });
 
   it("gives every colour token a hex value in both themes", () => {
@@ -187,9 +217,18 @@ describe("design tokens", () => {
     );
   });
 
+  it("reads Inter's variable on <body>, where next/font sets it, not in a :root token", () => {
+    expect(rootBlock(STYLESHEET).body).not.toContain("--font-inter");
+    expect(ruleFor(STYLESHEET, "body")).toMatch(/font-family: var\(--font-inter, var\(--font-family-fallback\)\)/);
+  });
+
   it("respects a device that asks for reduced motion", () => {
     expect(STYLESHEET).toContain("@media (prefers-reduced-motion: reduce)");
     expect(rulesOutsideTokens(STYLESHEET)).not.toMatch(/\b(?:transition|animation)\s*:/);
+  });
+
+  it("lays out the status page's answer buttons and Refund Address form in rows", () => {
+    expect(ruleFor(STYLESHEET, ".exchange-status__refund-form")).toMatch(/display: grid;[^}]*gap: var\(--space-\d+\);/);
   });
 
   it("keeps the deposit QR code dark-on-white in both themes", () => {

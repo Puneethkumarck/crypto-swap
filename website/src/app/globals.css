@@ -27,7 +27,8 @@
   --focus-ring-offset: 2px;
 
   /* Type. */
-  --font-family-base: var(--font-inter), system-ui, sans-serif;
+  /* Inter's own variable is set on <body> by next/font, so it is read there, not here. */
+  --font-family-fallback: system-ui, sans-serif;
   --font-family-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --font-size-sm: 0.875rem;
   --font-size-base: 1rem;
@@ -115,7 +116,7 @@
 
 body {
   margin: 0;
-  font-family: var(--font-family-base);
+  font-family: var(--font-inter, var(--font-family-fallback)), var(--font-family-fallback);
   font-size: var(--font-size-base);
   line-height: 1.5;
   color: var(--color-text);
@@ -197,14 +198,18 @@ button:disabled {
   opacity: 0.6;
 }
 
-/* Copy buttons sit beside a value: a quieter, outlined button. */
-.copy-button {
+/* A secondary action is a quieter, outlined button: copying a value, going back from the review, scanning a QR code. */
+.copy-button,
+.review__actions button:first-child,
+.qr-scanner button {
   color: var(--color-accent);
   background: var(--color-surface);
   border-color: var(--color-border-control);
 }
 
-.copy-button:hover:not(:disabled) {
+.copy-button:hover:not(:disabled),
+.review__actions button:first-child:hover:not(:disabled),
+.qr-scanner button:hover:not(:disabled) {
   color: var(--color-on-accent);
 }
 
@@ -276,9 +281,10 @@ button:disabled {
   border-radius: var(--radius-card);
 }
 
-/* Warnings that must not be missed: a strip of warning colour. */
+/* Warnings that must not be missed: a strip of warning colour. The network warning is the deposit's unclassed paragraph. */
 .created__save,
 .deposit__warning,
+.deposit > p:not([class]),
 .legal-placeholder {
   margin: 0;
   padding: var(--space-3) var(--space-4);
@@ -303,6 +309,18 @@ button:disabled {
   font-weight: 600;
 }
 
+/* An address in a details list stays at the code size and regular weight, and a copy button at the body size. */
+.review__details dd code,
+.deposit__details dd code,
+.exchange-status__details dd code {
+  font-weight: 400;
+}
+
+.review__details .copy-button,
+.deposit__details .copy-button {
+  font-size: var(--font-size-base);
+}
+
 /* Exchange form. */
 
 .exchange-form {
@@ -320,7 +338,10 @@ button:disabled {
 }
 
 .exchange-form__side legend {
-  margin-bottom: var(--space-2);
+  /* Floated, a legend sits inside its card instead of across the card's top edge. */
+  float: left;
+  width: 100%;
+  margin-bottom: var(--space-3);
   padding: 0;
   font-weight: 600;
 }
@@ -329,6 +350,7 @@ button:disabled {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
+  clear: both;
 }
 
 .exchange-form__field {
@@ -382,6 +404,7 @@ button:disabled {
   display: grid;
   gap: var(--space-1);
   min-width: 0;
+  clear: both;
 }
 
 .exchange-form__detail + .exchange-form__detail {
@@ -413,6 +436,13 @@ button:disabled {
 }
 
 /* Review, created Exchange and deposit instructions. */
+
+/* The deposit instructions inside the created Exchange are part of its card, not a second card within it. */
+.created .deposit {
+  margin-top: 0;
+  padding: 0;
+  background: none;
+}
 
 .review,
 .created,
@@ -598,6 +628,16 @@ button:disabled {
 }
 
 .exchange-status__deposit h2 {
+  margin: 0;
+}
+
+/* The Awaiting Approval answer and the Refund Address form: the note, the field and each button on rows of their own. */
+.exchange-status__refund-form {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.exchange-status__refund-form .exchange-form__message {
   margin: 0;
 }
 

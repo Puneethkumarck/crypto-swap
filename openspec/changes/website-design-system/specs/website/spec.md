@@ -4,7 +4,7 @@
 
 ### Requirement: Every visual value is a design token
 
-Every colour, font size, spacing, radius, border width and layout width the website's stylesheet uses SHALL be a CSS custom property declared in its token blocks, and no rule outside those blocks SHALL state a raw colour or length. The stylesheet SHALL stay one file.
+Every colour, font size, spacing, radius, border width and layout width the website's stylesheet uses SHALL be a CSS custom property declared in its token blocks, and no rule outside those blocks SHALL state a raw colour or a length in `px`, `rem` or `em`. Unitless values (line height, font weight, opacity) and percentages are not tokens. The stylesheet SHALL stay one file.
 
 #### Scenario: Raw value outside the tokens
 

@@ -46,7 +46,7 @@ The light theme uses `#0f766e` as the button fill, with white text (about 5.5:1)
 
 ### Inter through `next/font/local` from `@fontsource-variable/inter`
 
-`src/app/fonts.ts` calls `localFont` with the variable woff2 from the pinned package (`node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2`) and exposes `variable: "--font-inter"`. `layout.tsx` puts the class on `<body>`, and `--font-family-base` reads `var(--font-inter), system-ui, sans-serif`. The build copies the file into `_next/static/media`, so `next build` and the browser make no network call for it. `vitest.setup.ts` mocks `next/font/local` to return a fixed `className` and `variable`.
+`src/app/fonts.ts` calls `localFont` with the variable woff2 from the pinned package (`node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2`) and exposes `variable: "--font-inter"`. `layout.tsx` puts the class on `<body>`, so `--font-inter` exists from `<body>` down, not on `:root`. The `body` rule reads it there (`var(--font-inter, var(--font-family-fallback))`), because a `:root` token that referred to it would resolve to nothing. The build copies the file into `_next/static/media`, so `next build` and the browser make no network call for it. `vitest.setup.ts` mocks `next/font/local` to return a fixed `className` and `variable`.
 
 *Alternative:* `next/font/google`. Rejected: `next build` fetches from Google, which the gate may not reach, and the issue rules out third-party requests. A committed woff2 also works, but the npm package carries its licence and version with it.
 
@@ -56,11 +56,11 @@ The light theme uses `#0f766e` as the button fill, with white text (about 5.5:1)
 
 ### Cards on a tinted canvas
 
-The body takes `--color-canvas`, a lightly tinted neutral. The blocks a Guest acts on take `--color-surface` and `--radius-card`, and lose their grey border: `.exchange-form__side`, `.review`, `.created`, `.deposit`, `.exchange-status__deposit` and `.exchange-tracker__list li`. In dark mode the surface is lighter than the canvas, so depth comes from the tone and not from a shadow. Form controls keep a visible border (`--color-border-control`, 3:1 against the surface) because WCAG 1.4.11 needs one.
+The body takes `--color-canvas`, a lightly tinted neutral. The blocks a Guest acts on take `--color-surface` and `--radius-card`, and lose their grey border: `.exchange-form__side`, `.review`, `.created`, `.deposit`, `.exchange-status__deposit`, the status summary (`.exchange-status > .exchange-status__details`) and `.exchange-tracker__list li`. In dark mode the surface is lighter than the canvas, so depth comes from the tone and not from a shadow. Form controls keep a visible border (`--color-border-control`, 3:1 against the surface) because WCAG 1.4.11 needs one.
 
 ### Amounts
 
-`font-variant-numeric: tabular-nums` applies to `.review__details dd`, `.deposit__value`, `.exchange-status__details dd`, `.exchange-form__limits dd` and the amount inputs. The `dd` of a details list is set one step larger and semibold, above its smaller muted `dt`. The markup is unchanged.
+`font-variant-numeric: tabular-nums` applies to `.review__details dd`, `.deposit__details dd`, `.exchange-status__details dd`, `.exchange-form__limits dd` and the amount inputs. The `dd` of a details list is set one step larger and semibold, above its smaller muted `dt`. The markup is unchanged and gives an amount's `dd` no class of its own, so the other values in the same list (Status, Network, the deadline) take the same style. An address in a `dd` keeps the code size at regular weight, and a copy button keeps the body size.
 
 ### Focus and motion
 
