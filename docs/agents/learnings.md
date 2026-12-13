@@ -550,3 +550,11 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### Route a new Workflow path by a new value in a recorded Activity result, not by a new Activity on the old path
 
 #210, 2026-12-13. A new Activity call on a path old histories already took breaks their replay, while a new enum value in an existing Activity's result (here `RecoveryKind.SELL_BACK` from `RecoveryActivities.carryOut`) cannot appear in any recorded history, so old histories replay unchanged without a `getVersion` branch. Handle the new value at every place the old value ends a loop (`convert()` checked `RETURN` both at the cap wait and at the end of `untilApplied`; `requireNonNull(end.value())` throws on an unhandled kind). Prove it by forcing the new branch for the old value once and seeing exactly the old histories fail in `ExchangeWorkflowReplayTest`, then revert.
+
+### Take website screenshots before the review: jsdom passes CSS that a browser renders wrong
+
+#216, 2026-12-13. The unit tests resolve no CSS, so a `:root` token that read `var(--font-inter)` (which next/font sets on `<body>`, not `:root`) left every page in Times, and a borderless `fieldset` put its legend across the card's edge, with every test green; both reviewers found them. Build with `NEXT_PUBLIC_EXCHANGE_API_URL` pointing at a small stub of `/v1/guest/**` that sends `Access-Control-Allow-Origin: *`, run `next start`, and look at the pages before step 4.
+
+### Headless Chrome will not lay out below 500px: emulate the width over DevTools
+
+#216, 2026-12-13. `--window-size=360,…` screenshots a 360px crop of a wider layout, and `--force-dark-mode` does not set `prefers-color-scheme`. Start Chrome with `--remote-debugging-port`, then over its WebSocket send `Emulation.setDeviceMetricsOverride` (width, `mobile: true`), `Emulation.setEmulatedMedia` with `prefers-color-scheme`, and `Page.captureScreenshot`; compare `scrollWidth` with `clientWidth` to catch sideways scroll. To build `origin/main` in a worktree, copy `website/node_modules` with `cp -c -R`: Turbopack refuses a symlink to it outside the worktree.

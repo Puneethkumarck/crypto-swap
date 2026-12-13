@@ -2,6 +2,9 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 
 import { SiteFooter } from "@/site/SiteFooter";
+import { SiteHeader } from "@/site/SiteHeader";
+
+import { inter } from "./fonts";
 
 import "./globals.css";
 
@@ -18,7 +21,8 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
     <html lang="en">
-      <body>
+      <body className={inter.variable}>
+        <SiteHeader />
         {children}
         <SiteFooter />
       </body>
