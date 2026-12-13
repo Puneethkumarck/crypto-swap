@@ -1879,6 +1879,110 @@ class ExchangeWorkflowImplTest {
     }
 
     @Nested
+    class WhenReturningAPartConvertedDeposit {
+
+      private static final String SELL_BACK = venueOrderReference(EXCHANGE_ID, 3);
+      private static final String SELL_BACK_POSTING = venueOrderPostingReference(EXCHANGE_ID, 3);
+      private static final String SHORTFALL = EXCHANGE_ID + ":VENUE_RETURN_SHORTFALL";
+      private static final String RETURN = EXCHANGE_ID + ":VENUE_RETURN_TRIGGERED";
+      private static final String RETURN_POSTING = EXCHANGE_ID + ":VENUE_RETURN_POSTING_TRIGGERED";
+      private static final VenueOrderSignal SECOND_FAILED = new VenueOrderSignal(SECOND_ORDER,
+        VenueOrderOutcome.FAILED, null, null, null, null, null, null, null, null, "refused");
+      private static final VenueOrderSignal SOLD_BACK = new VenueOrderSignal(SELL_BACK, VenueOrderOutcome.COMPLETED,
+        "12569099455", Asset.ETH, new BigDecimal("4.7952"), new BigDecimal("0"), new BigDecimal("0"), Asset.BTC,
+        new BigDecimal("0.29"), new BigDecimal("0.00029"), null);
+      private static final PayoutSignal RETURNED = new PayoutSignal(RETURN, PayoutOutcome.COMPLETED, Asset.BTC,
+        new BigDecimal("0.5"), "b6ae22b3aa844210a7041aee7589627c", "0x9c8f", new BigDecimal("0.00002"), null);
+
+      @BeforeEach
+      void sellPartOfTheDeposit() {
+        given(venueOrders.applyVenueOrder(EXCHANGE_ID, 1, FIRST_PART_FILLED)).willReturn(
+          ConversionStep.POST_THEN_REPRICE);
+        given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.VENUE_ORDER_FAILED)).willReturn(Recovery.sellingBack());
+        given(returns.requestSellBack(EXCHANGE_ID)).willReturn(new ResultWait(SELL_BACK, ORDER_TIMEOUT));
+        given(returns.applySellBack(EXCHANGE_ID, SOLD_BACK)).willReturn(ConversionStep.POST_THEN_END);
+        given(returns.requestSellBackPosting(EXCHANGE_ID)).willReturn(new ResultWait(SELL_BACK_POSTING,
+          POSTING_TIMEOUT));
+        given(returns.applySellBackPosting(EXCHANGE_ID, SELL_BACK_POSTING, PostingOutcome.POSTED))
+          .willReturn(SellBackPostingEnd.SOLD_BACK);
+        given(returns.settleSellBack(EXCHANGE_ID)).willReturn(SellBackSettlement.shortfall(SHORTFALL));
+        given(returns.requestVenueReturn(EXCHANGE_ID)).willReturn(new ResultWait(RETURN, Duration.ofHours(2)));
+        given(returns.applyVenueReturn(EXCHANGE_ID, RETURNED)).willReturn(PayoutOutcome.COMPLETED);
+        given(returns.requestVenueReturnPosting(EXCHANGE_ID)).willReturn(new ResultWait(RETURN_POSTING,
+          POSTING_TIMEOUT));
+        endTheCooldownAtOnce();
+        orderSettled(FIRST_PART_FILLED);
+        posted(FIRST_ORDER_POSTING, PostingOutcome.POSTED);
+      }
+
+      @Test
+      void shouldSellBackWriteOffTheShortfallThenReturnAfterARejectedOrder() {
+        // given
+        given(venueOrders.applyVenueOrder(EXCHANGE_ID, 2, SECOND_FAILED)).willReturn(ConversionStep.STOP);
+        orderSettled(SECOND_FAILED);
+        await().atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> then(venueOrders).should().applyVenueOrder(EXCHANGE_ID, 2, SECOND_FAILED));
+        orderRecovery();
+        returnTheDeposit();
+        InOrder inOrder = Mockito.inOrder(returns, refundScreening, cooldown);
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(returns).should(inOrder).requestSellBack(EXCHANGE_ID);
+        then(returns).should(inOrder).applySellBack(EXCHANGE_ID, SOLD_BACK);
+        then(returns).should(inOrder).applySellBackPosting(EXCHANGE_ID, SELL_BACK_POSTING, PostingOutcome.POSTED);
+        then(returns).should(inOrder).applyShortfall(EXCHANGE_ID, SHORTFALL, true);
+        then(refundScreening).should(inOrder).requestVenueReturnScreening(EXCHANGE_ID);
+        then(returns).should(inOrder).applyVenueReturn(EXCHANGE_ID, RETURNED);
+        then(returns).should(inOrder).applyVenueReturnPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+        then(cooldown).should(inOrder).startCooldown(EXCHANGE_ID);
+      }
+
+      @Test
+      void shouldNotPayOutAPartConvertedDepositItReturns() {
+        // given
+        given(venueOrders.applyVenueOrder(EXCHANGE_ID, 2, SECOND_FAILED)).willReturn(ConversionStep.STOP);
+        orderSettled(SECOND_FAILED);
+        await().atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> then(venueOrders).should().applyVenueOrder(EXCHANGE_ID, 2, SECOND_FAILED));
+        orderRecovery();
+        returnTheDeposit();
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(payouts).shouldHaveNoInteractions();
+      }
+
+      @Test
+      void shouldSellBackWhenAReturnIsOrderedAtTheCap() {
+        // given
+        given(venueOrders.requestVenueOrder(EXCHANGE_ID, 2)).willReturn(null);
+        await().atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> then(venueOrders).should().requestVenueOrder(EXCHANGE_ID, 2));
+
+        // when
+        orderRecovery();
+
+        // then
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(returns).should().requestSellBack(EXCHANGE_ID));
+        then(returns).should(never()).requestVenueReturn(EXCHANGE_ID);
+      }
+
+      private void returnTheDeposit() {
+        orderSettled(SOLD_BACK);
+        posted(SELL_BACK_POSTING, PostingOutcome.POSTED);
+        client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).shortfallSettled(
+          new ShortfallSignal(SHORTFALL, true));
+        client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).payoutSettled(RETURNED);
+        posted(RETURN_POSTING, PostingOutcome.POSTED);
+      }
+    }
+
+    @Nested
     class WhenReturningFromTheVenue {
 
       private static final String RETURN = EXCHANGE_ID + ":VENUE_RETURN_TRIGGERED";

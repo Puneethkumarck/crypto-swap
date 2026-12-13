@@ -1005,7 +1005,7 @@ public class ExchangeCommandHandler {
     }
     if (open.action() == RecoveryAction.RETURN) {
       log.info("Return from the Venue ordered exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
-      return Recovery.returning();
+      return returnOf(exchange, stop);
     }
     if (open.action() == RecoveryAction.REFUND) {
       log.info("Refund from custody ordered exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
@@ -1048,10 +1048,16 @@ public class ExchangeCommandHandler {
     log.info("Recovery order already carried out exchangeId={} action={} stage={}", exchange.publicId(),
       last.action(), exchange.getCurrentState());
     return switch (last.action()) {
-      case RETURN -> Recovery.returning();
+      case RETURN -> returnOf(exchange, stop);
       case REFUND -> Recovery.refunding();
       case RETRY -> restartedOnRetry(exchange, stop) ? Recovery.restarted() : retried(exchange, stop);
     };
+  }
+
+  private static Recovery returnOf(Exchange exchange, Exchange.Stage stop) {
+    return stop == Exchange.Stage.VENUE_ORDER_FAILED && exchange.partConverted()
+      ? Recovery.sellingBack()
+      : Recovery.returning();
   }
 
   private static boolean restartedOnRetry(Exchange exchange, Exchange.Stage stop) {

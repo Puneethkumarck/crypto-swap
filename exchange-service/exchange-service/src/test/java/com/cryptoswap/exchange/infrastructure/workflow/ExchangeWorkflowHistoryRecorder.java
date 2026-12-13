@@ -1072,6 +1072,120 @@ class ExchangeWorkflowHistoryRecorder {
     assertThat(history).isNotEmptyFile();
   }
 
+  @Test
+  void shouldRecordAPartConvertedDepositReturnedAfterARejectedOrderWithItsShortfallWrittenOff() throws IOException {
+    // given
+    var secondOrder = venueOrderReference(EXCHANGE_ID, 2);
+    var sellBack = venueOrderReference(EXCHANGE_ID, 3);
+    var sellBackPosting = venueOrderPostingReference(EXCHANGE_ID, 3);
+    var shortfall = EXCHANGE_ID + ":VENUE_RETURN_SHORTFALL";
+    var secondRefused = new VenueOrderSignal(secondOrder, VenueOrderOutcome.FAILED, null, null, null, null, null,
+      null, null, null, "refused");
+    var soldBack = new VenueOrderSignal(sellBack, VenueOrderOutcome.COMPLETED, "12569099456", Asset.ETH,
+      new BigDecimal("4.7952"), new BigDecimal("0"), new BigDecimal("0"), Asset.BTC, new BigDecimal("0.29"),
+      new BigDecimal("0.00029"), null);
+    sellPartOfTheDeposit();
+    given(venueOrders.requestVenueOrder(EXCHANGE_ID, 2)).willReturn(new ResultWait(secondOrder,
+      Duration.ofMinutes(30)));
+    given(venueOrders.applyVenueOrder(EXCHANGE_ID, 2, secondRefused)).willReturn(ConversionStep.STOP);
+    sellBackOnceOrdered(sellBack, soldBack, sellBackPosting, SellBackSettlement.shortfall(shortfall));
+    screenAndSendTheConvertedReturn();
+    start();
+    given(cooldown.startCooldown(EXCHANGE_ID)).willReturn(now());
+    reachAPartConversion();
+    workflow().venueOrderSettled(secondRefused);
+    await().atMost(PATIENCE)
+      .untilAsserted(() -> then(venueOrders).should().applyVenueOrder(EXCHANGE_ID, 2, secondRefused));
+    awaitTheWorkflowAtRest();
+    workflow().recoveryOrdered();
+    awaitTheWorkflowAtRest();
+    workflow().venueOrderSettled(soldBack);
+    awaitTheWorkflowAtRest();
+    workflow().depositPosted(new PostingSignal(sellBackPosting, PostingOutcome.POSTED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(returns).should().settleSellBack(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
+    workflow().shortfallSettled(new ShortfallSignal(shortfall, true));
+    sendTheConvertedReturn();
+    client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+    // when
+    var history = write("part-converted-return-after-rejected-order-shortfall-written-off.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
+  void shouldRecordAPartConvertedDepositReturnedAtTheCap() throws IOException {
+    // given
+    var sellBack = venueOrderReference(EXCHANGE_ID, 2);
+    var sellBackPosting = venueOrderPostingReference(EXCHANGE_ID, 2);
+    var soldBack = new VenueOrderSignal(sellBack, VenueOrderOutcome.COMPLETED, "12569099456", Asset.ETH,
+      new BigDecimal("4.7952"), new BigDecimal("0"), new BigDecimal("0"), Asset.BTC, new BigDecimal("0.31"),
+      new BigDecimal("0.00031"), null);
+    sellPartOfTheDeposit();
+    given(venueOrders.requestVenueOrder(EXCHANGE_ID, 2)).willReturn(null);
+    sellBackOnceOrdered(sellBack, soldBack, sellBackPosting, SellBackSettlement.none());
+    screenAndSendTheConvertedReturn();
+    start();
+    given(cooldown.startCooldown(EXCHANGE_ID)).willReturn(now());
+    reachAPartConversion();
+    await().atMost(PATIENCE).untilAsserted(() -> then(venueOrders).should().requestVenueOrder(EXCHANGE_ID, 2));
+    awaitTheWorkflowAtRest();
+    workflow().recoveryOrdered();
+    awaitTheWorkflowAtRest();
+    workflow().venueOrderSettled(soldBack);
+    awaitTheWorkflowAtRest();
+    workflow().depositPosted(new PostingSignal(sellBackPosting, PostingOutcome.POSTED));
+    sendTheConvertedReturn();
+    client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+    // when
+    var history = write("part-converted-return-at-the-cap.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  private static final VenueOrderSignal ORDER_PART_FILLED = new VenueOrderSignal(VENUE_ORDER_REFERENCE,
+    VenueOrderOutcome.COMPLETED, "12569099453", Asset.BTC, new BigDecimal("0.3"), new BigDecimal("0.2"),
+    new BigDecimal("0.19"), Asset.ETH, new BigDecimal("4.8"), new BigDecimal("0.0048"), null);
+
+  private void sellPartOfTheDeposit() {
+    given(venueOrders.requestVenueOrder(EXCHANGE_ID, 1)).willReturn(new ResultWait(VENUE_ORDER_REFERENCE,
+      Duration.ofMinutes(30)));
+    given(venueOrders.applyVenueOrder(EXCHANGE_ID, 1, ORDER_PART_FILLED)).willReturn(
+      ConversionStep.POST_THEN_REPRICE);
+    given(venueOrderPosting.requestVenueOrderPosting(EXCHANGE_ID, 1)).willReturn(new ResultWait(
+      venueOrderPostingReference(EXCHANGE_ID, 1), POSTING_TIMEOUT));
+    given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.VENUE_ORDER_FAILED)).willReturn(Recovery.sellingBack());
+  }
+
+  private void sellBackOnceOrdered(String sellBack, VenueOrderSignal soldBack, String sellBackPosting,
+    SellBackSettlement settlement) {
+    given(returns.requestSellBack(EXCHANGE_ID)).willReturn(new ResultWait(sellBack, Duration.ofMinutes(30)));
+    given(returns.applySellBack(EXCHANGE_ID, soldBack)).willReturn(ConversionStep.POST_THEN_END);
+    given(returns.requestSellBackPosting(EXCHANGE_ID)).willReturn(new ResultWait(sellBackPosting, POSTING_TIMEOUT));
+    given(returns.applySellBackPosting(EXCHANGE_ID, sellBackPosting, PostingOutcome.POSTED))
+      .willReturn(SellBackPostingEnd.SOLD_BACK);
+    given(returns.settleSellBack(EXCHANGE_ID)).willReturn(settlement);
+  }
+
+  private void reachAPartConversion() {
+    workflow().depositSeen(MAPPER.toSignal(seenDeposit(2)));
+    workflow().depositPosted(new PostingSignal(POSTING_REFERENCE, PostingOutcome.POSTED));
+    workflow().depositScreened(new ScreeningSignal(SCREENING_REFERENCE, ScreeningDecision.PROCEED));
+    workflow().transferSettled(SWEPT);
+    workflow().venueCredited(new CreditSignal(CREDIT_REFERENCE));
+    workflow().depositPosted(new PostingSignal(SWEEP_POSTING_REFERENCE, PostingOutcome.POSTED));
+    workflow().venueOrderSettled(ORDER_PART_FILLED);
+    await().atMost(PATIENCE)
+      .untilAsserted(() -> then(venueOrders).should().applyVenueOrder(EXCHANGE_ID, 1, ORDER_PART_FILLED));
+    awaitTheWorkflowAtRest();
+    workflow().depositPosted(new PostingSignal(venueOrderPostingReference(EXCHANGE_ID, 1), PostingOutcome.POSTED));
+    awaitTheWorkflowAtRest();
+  }
+
   private void orderTheReturnOnAFailedPayout() {
     var orderPosting = venueOrderPostingReference(EXCHANGE_ID, 1);
     given(venueOrders.requestVenueOrder(EXCHANGE_ID, 1)).willReturn(new ResultWait(VENUE_ORDER_REFERENCE,

@@ -447,6 +447,21 @@ class WriteOffTest {
       assertThat(actual).isNull();
     }
 
+    @Test
+    void shouldTellTheExchangeItsShortfallIsPostedOnceARefusedPostingIsRetried() {
+      // given
+      var refused = approvedWriteOff(pendingShortfallWriteOff(SHORTFALL_ORIGIN))
+        .posted(PostingOutcome.REFUSED, SOME_DROP_CLOCK).writeOff();
+      var retried = refused.ordered(RETRY, SOME_ACTION_CLOCK).writeOff();
+
+      // when
+      var actual = retried.posted(PostingOutcome.POSTED, SOME_DROP_CLOCK).event();
+
+      // then
+      assertThat(actual).isEqualTo(new ShortfallWriteOffSettled(retried.publicId(), SOME_EXCHANGE_ID,
+        SHORTFALL_ORIGIN, true));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"X0123456789:DROPPED", "VENUE_RETURN_SHORTFALL:0", "VENUE_RETURN_SHORTFALLS"})
     void shouldTakeOnlyAShortfallsOriginAsOne(String suffix) {

@@ -41,7 +41,15 @@ public class WriteOffBusinessTestHelper {
   }
 
   public void approve(UUID writeOffId, String reason) throws IOException, InterruptedException {
-    var path = OpsRoutes.APPROVE_WRITE_OFF.replace("{writeOffId}", writeOffId.toString());
+    order(OpsRoutes.APPROVE_WRITE_OFF, writeOffId, reason);
+  }
+
+  public void retryPosting(UUID writeOffId, String reason) throws IOException, InterruptedException {
+    order(OpsRoutes.RETRY_WRITE_OFF_POSTING, writeOffId, reason);
+  }
+
+  private void order(String route, UUID writeOffId, String reason) throws IOException, InterruptedException {
+    var path = route.replace("{writeOffId}", writeOffId.toString());
     var response = http.send(HttpRequest.newBuilder(URI.create(serviceUrl + path))
       .header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY))
       .header(OpsRoutes.IDEMPOTENCY_KEY_HEADER, UUID.randomUUID().toString())

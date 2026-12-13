@@ -29,6 +29,13 @@ import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_MOVED_A
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveUnrequestedExchange;
+import static com.cryptoswap.exchange.test.fixtures.PartConvertedReturnFixtures.PART_SELL_BACK_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.PartConvertedReturnFixtures.nothingSoldAtTheCapExchange;
+import static com.cryptoswap.exchange.test.fixtures.PartConvertedReturnFixtures.partConvertedAtTheCapExchange;
+import static com.cryptoswap.exchange.test.fixtures.PartConvertedReturnFixtures.partConvertedExchange;
+import static com.cryptoswap.exchange.test.fixtures.PartConvertedReturnFixtures.partConvertedOrderTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.PartConvertedReturnFixtures.partConvertedWithNothingToSellBackExchange;
+import static com.cryptoswap.exchange.test.fixtures.PartConvertedReturnFixtures.partConvertedWithoutRefundAddressExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.FAILED_PAYOUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_BINANCE_WITHDRAWAL_ID;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_AMOUNT;
@@ -100,6 +107,7 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.UNFILLED_
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.firstOrderPostingExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.firstOrderPostingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.firstOrderTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -358,7 +366,28 @@ class ExchangeRecoveryTest {
         Arguments.of("the sell-back's Posting stopped", (Supplier<Exchange>) () -> sellBackPostingFailedExchange()),
         Arguments.of("the shortfall waits", (Supplier<Exchange>) () -> shortfallPendingExchange()),
         Arguments.of("the shortfall was rejected", (Supplier<Exchange>) () -> shortfallSettledExchange(false)),
-        Arguments.of("the surplus Posting stopped", (Supplier<Exchange>) () -> surplusPostingFailedExchange()));
+        Arguments.of("the surplus Posting stopped", (Supplier<Exchange>) () -> surplusPostingFailedExchange()),
+        Arguments.of("no forward order sold anything", (Supplier<Exchange>) () -> nothingSoldAtTheCapExchange()),
+        Arguments.of("a part conversion left nothing to sell back",
+          (Supplier<Exchange>) () -> partConvertedWithNothingToSellBackExchange()),
+        Arguments.of("a part conversion's next order timed out",
+          (Supplier<Exchange>) () -> partConvertedOrderTimedOutExchange()));
+    }
+
+    static Stream<Arguments> partConversions() {
+      return Stream.of(
+        Arguments.of("a part fill, then a rejected order", (Supplier<Exchange>) () -> partConvertedExchange()),
+        Arguments.of("a part fill, then the cap", (Supplier<Exchange>) () -> partConvertedAtTheCapExchange()));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("partConversions")
+    void shouldOfferTheReturnAfterAPartConversion(String name, Supplier<Exchange> exchange) {
+      // when
+      var actual = exchange.get().returnOffered();
+
+      // then
+      assertThat(actual).isTrue();
     }
 
     static Stream<Arguments> payoutsThatCannotLand() {
@@ -1212,6 +1241,120 @@ class ExchangeRecoveryTest {
 
       // then
       assertThat(actual).isEmpty();
+    }
+  }
+
+  @Nested
+  class WhenReturningAPartConvertedDeposit {
+
+    @Test
+    void shouldSellBackTheProceedsAfterTheLastForwardOrder() {
+      // given
+      var ordered = ordered(partConvertedExchange(), SOME_RETURN_ORDER);
+      var entered = withStages(ordered.toBuilder().refundReason(RefundReason.EXCHANGE_FAILED).build(),
+        Exchange.Stage.VENUE_SELL_BACK_TRIGGERED);
+      var sellBack = VenueOrder.requested(3, venueOrderReference(SOME_EXCHANGE_ID, 3), PART_SELL_BACK_AMOUNT,
+        Asset.BTC);
+      var recorded = entered.toBuilder().venueOrders(List.of(ordered.venueOrders().get(0),
+        ordered.venueOrders().get(1), sellBack)).build();
+      var expected = List.of(
+        new ExchangeChangeResult(entered, new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.FAILED,
+          SOME_SWEEP_TIME)),
+        new ExchangeChangeResult(recorded, new VenueOrderRequested(SOME_EXCHANGE_ID,
+          venueOrderReference(SOME_EXCHANGE_ID, 3), PART_SELL_BACK_AMOUNT, Asset.BTC)),
+        new ExchangeChangeResult(carriedOut(recorded), null));
+
+      // when
+      var actual = apply(ordered, ordered.sellBackSteps(SOME_SWEEP_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldSellBackAfterAStopAtTheCap() {
+      // given
+      var ordered = ordered(partConvertedAtTheCapExchange(), SOME_RETURN_ORDER);
+      var entered = withStages(ordered.toBuilder().refundReason(RefundReason.EXCHANGE_FAILED).build(),
+        Exchange.Stage.VENUE_SELL_BACK_TRIGGERED);
+      var expected = carriedOut(entered.toBuilder().venueOrders(List.of(ordered.venueOrders().getFirst(),
+        VenueOrder.requested(2, SECOND_ORDER_REFERENCE, PART_SELL_BACK_AMOUNT, Asset.BTC))).build());
+
+      // when
+      var actual = apply(ordered, ordered.sellBackSteps(SOME_SWEEP_CLOCK)).getLast().exchange();
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldNotReturnAPartConvertedDepositWithoutSellingBack() {
+      // given
+      var ordered = ordered(partConvertedExchange(), SOME_RETURN_ORDER);
+
+      // when
+      var actual = ordered.venueReturnScreeningSteps(SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldWaitForAnAddressBeforeSellingBackAPartConvertedDeposit() {
+      // given
+      var ordered = ordered(partConvertedWithoutRefundAddressExchange(), SOME_RETURN_ORDER);
+      var missing = withStages(ordered.toBuilder().refundReason(RefundReason.EXCHANGE_FAILED).build(),
+        Exchange.Stage.VENUE_RETURN_ADDRESS_MISSING);
+      var expected = List.of(
+        new ExchangeChangeResult(missing, new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.REFUND_PENDING,
+          SOME_SWEEP_TIME)),
+        new ExchangeChangeResult(carriedOut(missing), null));
+
+      // when
+      var actual = apply(ordered, ordered.sellBackSteps(SOME_SWEEP_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldSellBackAPartConvertedDepositOnceTheOperatorGaveAnAddress() {
+      // given
+      var ordered = ordered(partConvertedWithoutRefundAddressExchange(), SOME_RETURN_ORDER);
+      var missing = apply(ordered, ordered.sellBackSteps(SOME_SWEEP_CLOCK)).getLast().exchange();
+      var given = missing.setRefundAddress(SOME_REFUND_ADDRESS_ORDER).exchange();
+      var expected = withStages(given, Exchange.Stage.VENUE_SELL_BACK_TRIGGERED).toBuilder()
+        .venueOrders(List.of(given.venueOrders().get(0), given.venueOrders().get(1),
+          VenueOrder.requested(3, venueOrderReference(SOME_EXCHANGE_ID, 3), PART_SELL_BACK_AMOUNT, Asset.BTC)))
+        .build();
+
+      // when
+      var actual = apply(given, given.sellBackSteps(SOME_SWEEP_CLOCK)).getLast().exchange();
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldReadAsReturningTheConvertedDepositOnceOrdered() {
+      // given
+      var ordered = ordered(partConvertedWithoutRefundAddressExchange(), SOME_RETURN_ORDER);
+      var missing = apply(ordered, ordered.sellBackSteps(SOME_SWEEP_CLOCK)).getLast().exchange();
+
+      // when
+      var actual = missing.returnsConvertedDeposit();
+
+      // then
+      assertThat(actual).isTrue();
+    }
+
+    @Test
+    void shouldNotReadAReturnBeforeAnyConversionAsConverted() {
+      // when
+      var actual = returnAddressMissingExchange().returnsConvertedDeposit();
+
+      // then
+      assertThat(actual).isFalse();
     }
   }
 

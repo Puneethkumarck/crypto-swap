@@ -28,6 +28,8 @@ import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.surp
 import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.surplusPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.SOME_MARGIN;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.PartConvertedReturnFixtures.PART_SHORTFALL;
+import static com.cryptoswap.exchange.test.fixtures.PartConvertedReturnFixtures.partSellBackPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_VENUE_FEES;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.retried;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_CLOCK;
@@ -387,6 +389,30 @@ class ExchangeSellBackTest {
 
       // then
       assertThat(actual).isEqualTo(btc("0.49"));
+    }
+
+    @Test
+    void shouldCountTheUnsoldSendAssetOfAPartConversionInTheYield() {
+      // when
+      var actual = partSellBackPostedExchange().sellBackYield();
+
+      // then
+      assertThat(actual).isEqualTo(btc("0.48"));
+    }
+
+    @Test
+    void shouldWriteOffAPartConversionsShortfallWithItsForwardLeftover() {
+      // given
+      var posted = partSellBackPostedExchange();
+      var expected = new ExchangeChangeResult(withStages(posted, Exchange.Stage.VENUE_RETURN_SHORTFALL_TRIGGERED),
+        new WriteOffDue(SOME_EXCHANGE_ID, new RecordWriteOff(shortfallOrigin(SOME_EXCHANGE_ID), SOME_EXCHANGE_ID,
+          null, PART_SHORTFALL, LedgerAccount.OWED_TO_GUESTS, SHORTFALL_REASON)));
+
+      // when
+      var actual = soldBackSettled(posted);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(List.of(expected));
     }
 
     @Test
