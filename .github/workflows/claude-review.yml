@@ -1,8 +1,11 @@
 # Claude reviews each pull request and posts its findings as inline comments.
-# It needs the ANTHROPIC_API_KEY repository secret. GitHub gives no secrets to runs
-# from forks, so the job runs only for branches of this repository; it also skips
-# drafts. The review is advice and never a required check: make check on the
-# author's machine stays the gate before merge (docs/agents/harness.md).
+# It signs in to the Claude API with no stored secret: the action trades the run's
+# GitHub OIDC token through an Anthropic workload identity federation rule that
+# matches pull_request runs of repositories owned by Puneethkumarck. The IDs below
+# are not secrets. Fork runs get no OIDC token, so the job runs only for branches
+# of this repository; it also skips drafts. The review is advice and never a
+# required check: make check on the author's machine stays the gate before merge
+# (docs/agents/harness.md).
 name: claude-review
 
 on:
@@ -29,8 +32,8 @@ jobs:
       contents: read
       pull-requests: read
       issues: read
-      # The action trades a GitHub OIDC token for a Claude GitHub App token,
-      # which is what posts the comments.
+      # The GitHub OIDC token is traded for the Claude API token (federation) and
+      # for the Claude GitHub App token that posts the comments.
       id-token: write
     steps:
       - uses: actions/checkout@v7
@@ -38,11 +41,14 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      # A third-party action that holds a secret is pinned to a commit, not a tag.
+      # A third-party action that gets a token is pinned to a commit, not a tag.
       # Bump it by hand: this repository has no Dependabot.
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          anthropic_federation_rule_id: fdrl_01WfzuxDubG3LRnuLYKtbDX2
+          anthropic_organization_id: ee879c18-b25b-47b5-b8dd-726006cdd23b
+          anthropic_service_account_id: svac_01MSekQqbojfNBv2Mden2Tw7
+          anthropic_workspace_id: wrkspc_01RE6P2Uk4TSF3DB2pKFaMCz
           plugin_marketplaces: "https://github.com/anthropics/claude-plugins-official.git"
           plugins: "code-review@claude-plugins-official"
           prompt: "/code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number }}"
