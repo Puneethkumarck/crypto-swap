@@ -4,9 +4,13 @@
 #   light  The default. Runs when a pull request opens, is reopened, is marked ready,
 #          and on each push. Sonnet, one pass, critical and major findings only.
 #          On a push it reviews what the push changed and repeats no earlier finding.
-#   deep   Runs once when someone adds the review:deep label. Opus, several passes,
+#          Adding the review:light label runs it again over the whole pull request.
+#   deep   Runs when someone adds the review:deep label. Opus, several passes,
 #          every severity, checked against AGENTS.md, the harness and the ADRs.
-#          To run it again, remove the label and add it back.
+#
+# A review label is taken off again when its run ends, so adding it again starts
+# another run. Labels are how a review is asked for from Slack: Claude in Slack adds
+# them as claude[bot], which allowed_bots lets through.
 #   skip   No review: a draft, the review:skip label, or a title with [skip review]
 #          or WIP.
 #
@@ -17,8 +21,8 @@
 # Anthropic workload identity federation rule that matches pull_request runs of
 # repositories owned by Puneethkumarck. The IDs below are not secrets. Fork runs get
 # no OIDC token, so the job runs only for branches of this repository. A label is
-# the deep trigger because a comment would be an issue_comment event, which the rule
-# does not match.
+# the on-demand trigger because a comment would be an issue_comment event, which the
+# rule does not match.
 #
 # The prompts live in this file on purpose: the action runs only when the workflow
 # matches the one on main, so a pull request cannot change the prompt that reviews it.
@@ -40,13 +44,15 @@ jobs:
       !contains(github.event.pull_request.labels.*.name, 'review:skip') &&
       !contains(github.event.pull_request.title, '[skip review]') &&
       !startsWith(github.event.pull_request.title, 'WIP') &&
-      (github.event.action != 'labeled' || github.event.label.name == 'review:deep')
+      (github.event.action != 'labeled' ||
+       github.event.label.name == 'review:deep' ||
+       github.event.label.name == 'review:light')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # One run per pull request and level: a newer push replaces a light review still
     # running, and a push never cancels a deep one.
     concurrency:
-      group: claude-review-${{ github.event.pull_request.number }}-${{ github.event.action == 'labeled' && 'deep' || 'light' }}
+      group: claude-review-${{ github.event.pull_request.number }}-${{ github.event.label.name == 'review:deep' && 'deep' || 'light' }}
       cancel-in-progress: true
     permissions:
       contents: read
@@ -64,9 +70,9 @@ jobs:
       - name: Pick the review level
         id: level
         env:
-          EVENT_ACTION: ${{ github.event.action }}
+          LABEL: ${{ github.event.label.name }}
         run: |
-          if [ "$EVENT_ACTION" = labeled ]; then
+          if [ "$LABEL" = review:deep ]; then
             {
               echo "name=deep"
               echo "model=claude-opus-5-5"
@@ -107,6 +113,9 @@ jobs:
           anthropic_organization_id: ee879c18-b25b-47b5-b8dd-726006cdd23b
           anthropic_service_account_id: svac_01MSekQqbojfNBv2Mden2Tw7
           anthropic_workspace_id: wrkspc_01RE6P2Uk4TSF3DB2pKFaMCz
+          # Claude in Slack adds review labels as claude[bot]. Only the label starts
+          # the run; the prompt above stays fixed.
+          allowed_bots: claude
           prompt: |
             You are reviewing pull request #${{ github.event.pull_request.number }} in ${{ github.repository }}.
             Review level: ${{ steps.level.outputs.name }}. The pull request is checked out in the working directory.
@@ -138,3 +147,25 @@ jobs:
             --model ${{ steps.level.outputs.model }}
             --max-turns ${{ steps.level.outputs.max_turns }}
             --allowedTools "Read,Grep,Glob,mcp__github_inline_comment__create_inline_comment,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/comments)"
+
+  # Takes the review label off once its run ends, whatever the outcome, so adding it
+  # again starts another run. Its own job, so the review job never holds write access.
+  clear-label:
+    name: Clear the review label
+    needs: review
+    if: >-
+      always() &&
+      github.event.action == 'labeled' &&
+      (github.event.label.name == 'review:deep' || github.event.label.name == 'review:light')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Remove the label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          LABEL: ${{ github.event.label.name }}
+        run: gh api --method DELETE "repos/$REPO/issues/$PR/labels/$LABEL"
