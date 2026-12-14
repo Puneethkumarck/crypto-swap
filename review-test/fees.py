@@ -12,3 +12,8 @@ def average_fee(fees):
 def fee_in_cents(amount):
     """Return a fee amount in cents."""
     return int(amount * 100)
+
+
+def total_fee(fees, discount):
+    """Return the total fee after a discount between 0 and 1."""
+    return sum(fees) * discount
