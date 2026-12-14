@@ -178,7 +178,7 @@ flowchart LR
 | UC-03 | Follow an Exchange | Guest | exchange-status-page, exchange-tracker, action-tokens, website | [uc-03](sequences/uc-03-follow-an-exchange.md) |
 | UC-04 | Receive a deposit | custody vendor (BitGo) | deposit-notification, transfer-webhook-registration, custody-service, exchange-deposit, deposit-drop | [uc-04](sequences/uc-04-receive-a-deposit.md) |
 | UC-05 | Screen a deposit | Exchange Workflow | exchange-deposit-screening, deposit-screening, compliance-screening | [uc-05](sequences/uc-05-screen-a-deposit.md) |
-| UC-06 | Re-check and approve | Guest | exchange-approval, exchange-refund, guest-estimate, venue-quote | [uc-06](sequences/uc-06-recheck-and-approve.md) |
+| UC-06 | Re-check and approve | Guest | exchange-approval, action-tokens, exchange-status-page, exchange-refund, guest-estimate, venue-quote | [uc-06](sequences/uc-06-recheck-and-approve.md) |
 | UC-07 | Sweep to the Venue | Exchange Workflow | exchange-sweep, custody-transfers, venue-funding-address, venue-deposit-credit | [uc-07](sequences/uc-07-sweep-to-the-venue.md) |
 | UC-08 | Convert on the Venue | Exchange Workflow | exchange-conversion, venue-orders | [uc-08](sequences/uc-08-convert-on-the-venue.md) |
 | UC-09 | Pay out | Exchange Workflow | exchange-payout, venue-withdrawals | [uc-09](sequences/uc-09-pay-out.md) |
@@ -195,7 +195,7 @@ flowchart LR
 | UC-20 | Pause Exchange creation | Operator | creation-pause, exchange-creation, exchange-creation-website, operator-audit-trail, ops-console-access | [uc-20](sequences/uc-20-pause-exchange-creation.md) |
 | UC-21 | Post to the Ledger | Workflow Activities (any poster) | ledger-postings, ledger-service | [uc-21](sequences/uc-21-post-to-the-ledger.md) |
 
-The Specs column for UC-01 to UC-09 and UC-21 is this catalogue's assignment. Their own files may list fewer.
+Each row's Specs column lists the same specs as the Specs line of its sequence file.
 
 ### Capability coverage
 

@@ -8,7 +8,7 @@ The flat catalogue of every component, with its canonical name. **Every other vi
 |---|---|---|---|---|---|
 | W1 | Exchange Form | website | Component: React page | Pick pair and amount, show Estimate, collect addresses, make the action secret, create the Exchange | `exchange/`, `app/page.tsx` |
 | W2 | Status Page | website | Component: React page | Show one Exchange's Status, Deposit Address, approval and refund forms | `exchange-status/`, `app/exchanges/[exchangeId]` |
-| W3 | Tracker | website | Component: React page | Look up an Exchange by its Exchange ID | `tracker/`, `app/track` |
+| W3 | Tracker | website | Component: React page | Look up an Exchange by its Exchange ID or private link | `tracker/`, `app/track` |
 | W4 | Information Pages | website | Component: React pages | How it works, FAQ, terms, privacy, AML/KYC, support | `site/`, `app/*` |
 | W5 | Guest API Client | website | Component: generated TypeScript | Typed calls to `/v1/guest/**`, generated from the OpenAPI document | `api/` |
 | E1 | Guest API | exchange-service | Component: REST controller | `/v1/guest/**`: assets, pairs, limits, Estimates, create, view, refund address, approval | `application/controller/guest` |
@@ -16,7 +16,7 @@ The flat catalogue of every component, with its canonical name. **Every other vi
 | E3 | Operator Key Filter | exchange-service | Component: Spring Security | Admits `/ops/v1/**` by operator key hash and names the operator (ADR-0025) | `application/security` |
 | E4 | Estimator | exchange-service | Component: domain service | Builds an Estimate from Venue terms (which carry the network fee) and Margin | `domain/estimate` |
 | E5 | Exchange Aggregate | exchange-service | Component: domain model + state machine | Exchange record, Stage, Stage-to-Status, allowed transitions | `domain/exchange`, `domain/statemachine` |
-| E6 | Creation Guard | exchange-service | Component: domain service | Creation limits per keyed IP hash and the creation pause (ADR-0027) | `domain/creationlimit`, `domain/creationpause`, `application/job/CreationAttemptCleanupJob` |
+| E6 | Creation Guard | exchange-service | Component: domain service | Creation limits per keyed IP hash and the creation pause (ADR-0027) | `domain/creationlimit`, `domain/creationpause` |
 | E7 | Action Tokens | exchange-service | Component: domain + infra | Stores the action secret hash and checks it on every Guest action; reissues action links (ADR-0009) | `infrastructure/token` (generator), `infrastructure/db/actiontoken`, `domain/exchange/ActionToken*`, `domain/exchange/ActionCredentials`, `domain/notice/ActionLinkReissue*` |
 | E8 | Exchange Workflow | exchange-service | Component: Temporal Workflow | One per Exchange, ID = Exchange ID: waits, timers, sweep, conversion, payout, refund, cooldown (ADR-0005) | `infrastructure/workflow/ExchangeWorkflow*` |
 | E9 | Extra Deposit Workflow | exchange-service | Component: Temporal Workflow | One per Extra deposit: post, screen, return or refund | `infrastructure/workflow/ExtraDepositWorkflow*` |
@@ -100,8 +100,16 @@ venue-service and ledger-service topics carry an optional `RESOURCE_NAME_PREFIX`
 Checked against the code while writing the level 3 views:
 
 - E4: the Estimate's network fee comes inside venue-service's Venue terms (`VenueQuoteMapper`), not from custody-service.
-- E6: the creation-attempt cleanup job belongs to the Creation Guard.
 - E7: sources widened to the token ports in `domain/exchange`.
 - E12: the outbox also delivers Guest and Operator signals to Workflows and records Write-offs that fall due (`ExchangeOutboxHandler`).
 - C1, C3, C4, V1: sources widened to the domain packages and consumers they use; C4 also passes outgoing sends to C5 (`TransferNoticeService`).
 - Routes: the pool-level and balances routes are served but nothing calls them in v1; the custody network-fee route is used for refunds, returns and holding moves; the screening route also screens the Refund Address and return destinations; venue routes written out.
+
+Later corrections, made after the level 3 cards were written; the cards were then brought into line with these rows:
+
+- E6, E19: the creation-attempt cleanup job (`CreationAttemptCleanupJob`) and exchange-service's `shedlock` table belong to E19 Exchange Jobs. E6 Creation Guard keeps the creation limits and the creation pause only.
+- E7: also stores the action secret hash, not only checks it.
+- E10: the Activities are thin adapters; `domain/exchange/ExchangeCommandHandler` writes the Stage and the request event in one transaction.
+- E11: also applies results that have no Workflow (Unassigned deposits, Write-offs, closed Extra deposits) and opens Extra deposit records.
+- C2, C4: the receiver passes the raw body and the signature header on; the Deposit Tracker checks the signature (`TransferNoticeService`) and keeps the transfer webhooks registered (`TransferWebhookService`).
+- W3: the Tracker also accepts a pasted private link (`website/src/tracker/ExchangeTracker.tsx`).

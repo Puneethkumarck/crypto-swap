@@ -79,6 +79,7 @@ Found while modeling, where specs, ADRs and code disagree. Each view has its own
 5. **Asset names.** custody-service uses `USDT_ERC20` and `USDC_ERC20`; the other services use `USDT` and `USDC`.
 6. **Unused internal routes.** `GET /internal/v1/deposit-address-pools/{asset}` and `GET /internal/v1/balances` have no caller in v1.
 7. **Production.** Hosting provider, ingress, private network, secrets, and Temporal Cloud credentials are undecided. See [deployment/README.md](deployment/README.md).
+8. **Supported networks.** v1 supports only Bitcoin and Ethereum (the `Network` enums), but CONTEXT.md defines an Asset with the example "USDT on Tron".
 
 ## Keeping it current
 

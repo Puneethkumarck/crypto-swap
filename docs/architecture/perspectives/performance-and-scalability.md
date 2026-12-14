@@ -56,7 +56,7 @@
 | [concurrency](../concurrency/README.md) | exchange-service Temporal worker | SDK default worker options | Concurrency open question; 2026-12-14; code | R7 | unverified |
 | [component-map](../context/component-map.md) | V5 Binance Adapter, polls | Each instance polls every 30 s; Binance rate limits | `??` | R7 | unverified |
 | [l3-production-target](../deployment/l3-production-target.md) | Each service's database pool | `DATABASE_POOL_SIZE` 10 per instance | Base `application.yml`; 2026-12-14; code default | R7 | unverified |
-| [concurrency](../concurrency/README.md) | E6 Creation Guard | Open-Exchange cap counts committed Exchanges only, so parallel creations can each pass it; the spec accepts this and bounds it by the rate limit (10 per hour per IP) | Spec `creation-limits`; 2026-12-14; code default | R8 | met |
+| [concurrency](../concurrency/README.md#top-concurrency-risks) | E6 Creation Guard | Open-Exchange cap counts committed Exchanges only, so parallel creations can each pass it (concurrency risk 5, which stays listed as a risk). The spec accepts this and bounds it by the rate limit (10 per hour per IP), so the requirement is met; each such creation still holds a Deposit Address | Spec `creation-limits`, concurrency risk 5, [guest-and-operator-requests.md](../concurrency/guest-and-operator-requests.md); 2026-12-14; code default | R8 | met |
 
 ## Conclusions
 

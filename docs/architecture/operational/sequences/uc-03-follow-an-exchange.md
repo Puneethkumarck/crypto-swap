@@ -8,7 +8,7 @@
 | Secondary actors | Anyone the Guest shared the Exchange ID with (read only) |
 | Trigger | The Guest opens the status page from the private link, the Tracker, a notice email or a pasted Exchange ID |
 | Preconditions | The Exchange exists (UC-02). To act, the browser holds the action secret, or the Guest has an action token from an email that is under 7 days old. |
-| Specs | [exchange-status-page](../../../../openspec/specs/exchange-status-page/spec.md), [exchange-tracker](../../../../openspec/specs/exchange-tracker/spec.md), [action-tokens](../../../../openspec/specs/action-tokens/spec.md) |
+| Specs | [exchange-status-page](../../../../openspec/specs/exchange-status-page/spec.md), [exchange-tracker](../../../../openspec/specs/exchange-tracker/spec.md), [action-tokens](../../../../openspec/specs/action-tokens/spec.md), [website](../../../../openspec/specs/website/spec.md) |
 | ADRs | [ADR-0009](../../../adr/0009-exchange-id-to-view-action-secret-to-act.md), [ADR-0012](../../../adr/0012-guest-and-webhook-access.md), [ADR-0023](../../../adr/0023-website-and-guest-api-share-one-origin.md) |
 
 ## Sequence

@@ -128,7 +128,7 @@ No consumer binding sets `concurrency`, so each instance runs one consumer threa
 2. **The Venue Order claim has almost no margin.** It is 30 s against four Binance calls of up to 7 s each (28 s). Learnings say the Binance client runs on a bare `Http2Client` whose body read is not bounded. A slow delivery can outlive its claim, and a second delivery then looks the order up while the first still waits. A Venue Order is never placed again after an attempt, so the cost is a dead letter, not a double fill. A withdrawal does resend when the history shows nothing, which leaves ADR-0022's history-lag gap.
 3. **A long poll loses its ShedLock.** `DepositCreditPollJob` and `WithdrawalConfirmationPollJob` ask about up to 100 items each run, at up to 7 s each: 700 s, past `lockAtMostFor` of 600 s. A second instance may then poll the same items. The `isWatching` and `isAwaitingConfirmation` filters and `@Version` stop a second credit or completion, so the cost is doubled Binance calls and rate limits.
 4. **Head-of-line blocking on result topics.** exchange-service reads one record per poll and retries it for up to 40 s of back-off, longer while Temporal is unreachable (up to 15 min allowed). Every other Exchange on that partition waits meanwhile.
-5. **Parallel creations from one IP can pass the open-Exchange limit.** `CreationLimiter.admit` counts open Exchanges and inserts nothing under a lock, and the Exchange is inserted seconds later. Each parallel request can see the same count, so the limit holds per request, not across them. Each one also takes a Deposit Address.
+5. **Parallel creations from one IP can pass the open-Exchange limit (accepted by the spec).** `CreationLimiter.admit` records the attempt, then counts open Exchanges with no lock on that count, and the Exchange is inserted seconds later. Each parallel request can see the same count, so the open-Exchange limit holds per request, not across them. Each one also takes a Deposit Address. The `creation-limits` spec accepts this: a creation still in flight is not yet an Exchange and does not count, and the rate limit (10 attempts per IP per hour by default, which the spec requires to hold under concurrent requests) bounds how many there can be. The performance perspective judges it met on that basis ([performance-and-scalability.md](../perspectives/performance-and-scalability.md), R8). Its residual cost is up to that many Deposit Addresses held per IP per hour.
 6. **A Deposit Address can be held by an Exchange that never committed.** The slot is assigned in custody-service before exchange-service writes the Exchange. If that write fails, if the 15 s creation budget cancels the task with an interrupt (Spring's `CallableInterceptorChain.cancelTask`), or if exchange-service's 5 s read timeout ends a slow first assignment (custody may spend 7 s on BitGo), the slot stays assigned. Only a retry with the same idempotency key, which reuses the bound Exchange ID, picks it up again.
 7. **ledger-service dead letters are placed by partition number.** It has no `DlqPartitionFunction`. If `ledger-posting-requests-dlq` has fewer partitions than its source, the binder cannot write some dead letters (learnings, #20 and #73).
 8. **The Notifier can send an email twice.** It checks `exchange_notice`, sends through Postmark and then records the notice. A crash or a failed insert between the send and the record makes the redelivery send again.
@@ -163,45 +163,45 @@ No consumer binding sets `concurrency`, so each instance runs one consumer threa
 | venue-service to `venue_service` database | L2 containers | P3, P6 tables below | concurrency | traced |
 | ledger-service to `ledger_service` database | L2 containers | P4 tables below | concurrency | traced |
 | compliance-service to `compliance_service` database | L2 containers | P3 tables below | concurrency | traced |
-| Topic `custody.deposit-notifications.v1` and `-dlq` | P2 | Kafka topic table | component map | traced |
-| Topic `custody.deposit-dropped-notifications.v1` and `-dlq` | P2 | Kafka topic table | component map | traced |
-| Topic `custody.transfer-requests.v1` and `-dlq` | P3 | Kafka topic table | component map | traced |
-| Topic `custody.transfer-results.v1` and `-dlq` | P2, P3 | Kafka topic table | component map | traced |
-| Topic `custody.deposit-address-releases.v1` and `-dlq` | P7 | Kafka topic table | component map | traced |
-| Topic `venue-watch-deposit-commands` and `-dlq` | P3, P6 | Kafka topic table | component map | traced |
-| Topic `venue-deposit-watch-status-notifications` and `-dlq` | P6 | Kafka topic table | component map | traced |
-| Topic `venue-place-order-commands` and `-dlq` | P3 | Kafka topic table | component map | traced |
-| Topic `venue-venue-order-status-notifications` and `-dlq` | P3 | Kafka topic table | component map | traced |
-| Topic `venue-withdraw-commands` and `-dlq` | P3 | Kafka topic table | component map | traced |
-| Topic `venue-withdrawal-status-notifications` and `-dlq` | P6 | Kafka topic table | component map | traced |
-| Topic `ledger-posting-requests` and `-dlq` | P4 | Kafka topic table | component map | traced |
-| Topic `ledger-posting-results` and `-dlq` | P4 | Kafka topic table | component map | traced |
-| Topic `compliance-deposit-screening-requests` and `-dlt` | P3 | Kafka topic table | component map | traced |
-| Topic `compliance-deposit-screening-results` and `-dlq` | P3 | Kafka topic table | component map | traced |
-| Topic `compliance-address-screening-requests` and `-dlt` | P3 | Kafka topic table | component map | traced |
-| Topic `compliance-address-screening-results` and `-dlq` | P3 | Kafka topic table | component map | traced |
-| Topic `exchange-exchange-status-notifications` and `-dlq` | P5 | Kafka topic table | component map | traced |
-| Table `exchange`, `exchange_creation_request` | P1, P3 | `V1__12_create_exchange_and_outbox.sql` | exchange-service migrations | traced to migration; information view not yet written |
-| Table `exchange_creation_attempt`, exchange `shedlock` | P1 | `V10__46_creation_limits.sql` | exchange-service migrations | traced to migration; information view not yet written |
-| Table `exchange_extra_deposit` | P2, P3 | `V23__39_add_exchange_extra_deposits.sql` | exchange-service migrations | traced to migration; information view not yet written |
-| Table `exchange_unassigned_deposit` | P2, P4 | `V5__44_unassigned_deposit.sql` | exchange-service migrations | traced to migration; information view not yet written |
-| Table `exchange_notice`, `exchange_action_token` | P5 | `V13__41_notice_and_action_token.sql` | exchange-service migrations | traced to migration; information view not yet written |
-| Table `exchange_operator_action` | P1 | `V3__35_creation_pause_and_operator_action.sql` | exchange-service migrations | traced to migration; information view not yet written |
-| Table `exchange_write_off` | P1, P4 | `V27__186_add_exchange_write_off.sql` | exchange-service migrations | traced to migration; information view not yet written |
-| Tables `exchange_outbox_record`, `_instance`, `_partition` | all | `V1__12_create_exchange_and_outbox.sql` | exchange-service migrations | traced to migration; information view not yet written |
-| Tables `deposit_address`, `deposit_address_pool` | P7, P2 | `V1__10_create_deposit_address.sql` | custody-service migrations | traced to migration; information view not yet written |
-| Table `deposit`, `custody_outbox_*` | P2 | `V2__17_create_deposit_and_outbox.sql` | custody-service migrations | traced to migration; information view not yet written |
-| Table custody `shedlock` | P6 | `V3__77_create_shedlock.sql` | custody-service migrations | traced to migration; information view not yet written |
-| Table `transfer` | P3, P6 | `V4__22_create_transfer.sql` | custody-service migrations | traced to migration; information view not yet written |
-| Tables `deposit_watch`, `venue_outbox_*`, venue `shedlock` | P3, P6 | `V1__23_create_deposit_watch_and_outbox.sql` | venue-service migrations | traced to migration; information view not yet written |
-| Table `venue_order` | P3 | `V2__25_create_venue_order.sql` | venue-service migrations | traced to migration; information view not yet written |
-| Table `venue_withdrawal` | P3, P6 | `V3__27_create_venue_withdrawal.sql` | venue-service migrations | traced to migration; information view not yet written |
-| Tables `posting`, `posting_entry`, `posting_refusal` | P4 | `V1__19_create_ledger.sql` | ledger-service migrations | traced to migration; information view not yet written |
-| View `account_balance_view` | P4 | `V1__19_create_ledger.sql` | ledger-service migrations | traced to migration; information view not yet written |
-| Tables `ledger_service_outbox_*` | P4 | `V2__19_create_outbox_tables.sql` | ledger-service migrations | traced to migration; information view not yet written |
-| Table `address_screening` | P1, P3 | `V1__11_create_address_screening.sql` | compliance-service migrations | traced to migration; information view not yet written |
-| Tables `deposit_screening`, `compliance_service_outbox_*` | P3 | `V2__20_create_deposit_screening_and_outbox.sql` | compliance-service migrations | traced to migration; information view not yet written |
-| Table `review_decision` | P1 | `V3__37_create_review_decision_and_kyc_document.sql` | compliance-service migrations | traced to migration; information view not yet written |
+| Topic `custody.deposit-notifications.v1` and `-dlq` | P2 | Kafka topic table; payload in [events.md](../information/events.md) | component map, information | traced |
+| Topic `custody.deposit-dropped-notifications.v1` and `-dlq` | P2 | Kafka topic table; payload in [events.md](../information/events.md) | component map, information | traced |
+| Topic `custody.transfer-requests.v1` and `-dlq` | P3 | Kafka topic table; payload in [events.md](../information/events.md) | component map, information | traced |
+| Topic `custody.transfer-results.v1` and `-dlq` | P2, P3 | Kafka topic table; payload in [events.md](../information/events.md) | component map, information | traced |
+| Topic `custody.deposit-address-releases.v1` and `-dlq` | P7 | Kafka topic table; payload in [events.md](../information/events.md) | component map, information | traced |
+| Topic `venue-watch-deposit-commands` and `-dlq` | P3, P6 | Kafka topic table; payload in [events.md](../information/events.md) | component map, information | traced |
+| Topic `venue-deposit-watch-status-notifications` and `-dlq` | P6 | Kafka topic table; payload in [events.md](../information/events.md) | component map, information | traced |
+| Topic `venue-place-order-commands` and `-dlq` | P3 | Kafka topic table; payload in [events.md](../information/events.md) | component map, information | traced |
+| Topic `venue-venue-order-status-notifications` and `-dlq` | P3 | Kafka topic table; payload in [events.md](../information/events.md) | component map, information | traced |
+| Topic `venue-withdraw-commands` and `-dlq` | P3 | Kafka topic table; payload in [events.md](../information/events.md) | component map, information | traced |
+| Topic `venue-withdrawal-status-notifications` and `-dlq` | P6 | Kafka topic table; payload in [events.md](../information/events.md) | component map, information | traced |
+| Topic `ledger-posting-requests` and `-dlq` | P4 | Kafka topic table; payload in [events.md](../information/events.md) | component map, information | traced |
+| Topic `ledger-posting-results` and `-dlq` | P4 | Kafka topic table; payload in [events.md](../information/events.md) | component map, information | traced |
+| Topic `compliance-deposit-screening-requests` and `-dlt` | P3 | Kafka topic table; payload in [events.md](../information/events.md) | component map, information | traced |
+| Topic `compliance-deposit-screening-results` and `-dlq` | P3 | Kafka topic table; payload in [events.md](../information/events.md) | component map, information | traced |
+| Topic `compliance-address-screening-requests` and `-dlt` | P3 | Kafka topic table; payload in [events.md](../information/events.md) | component map, information | traced |
+| Topic `compliance-address-screening-results` and `-dlq` | P3 | Kafka topic table; payload in [events.md](../information/events.md) | component map, information | traced |
+| Topic `exchange-exchange-status-notifications` and `-dlq` | P5 | Kafka topic table; payload in [events.md](../information/events.md) | component map, information | traced |
+| Table `exchange`, `exchange_creation_request` | P1, P3 | [exchange-service.md](../information/exchange-service.md) (created by `V1__12_create_exchange_and_outbox.sql`) | information | traced |
+| Table `exchange_creation_attempt`, exchange `shedlock` | P1 | [exchange-service.md](../information/exchange-service.md) (created by `V10__46_creation_limits.sql`) | information | traced |
+| Table `exchange_extra_deposit` | P2, P3 | [exchange-service.md](../information/exchange-service.md) (created by `V23__39_add_exchange_extra_deposits.sql`) | information | traced |
+| Table `exchange_unassigned_deposit` | P2, P4 | [exchange-service.md](../information/exchange-service.md) (created by `V5__44_unassigned_deposit.sql`) | information | traced |
+| Table `exchange_notice`, `exchange_action_token` | P5 | [exchange-service.md](../information/exchange-service.md) (created by `V13__41_notice_and_action_token.sql`) | information | traced |
+| Table `exchange_operator_action` | P1 | [exchange-service.md](../information/exchange-service.md) (created by `V3__35_creation_pause_and_operator_action.sql`) | information | traced |
+| Table `exchange_write_off` | P1, P4 | [exchange-service.md](../information/exchange-service.md) (created by `V27__186_add_exchange_write_off.sql`) | information | traced |
+| Tables `exchange_outbox_record`, `_instance`, `_partition` | all | [exchange-service.md](../information/exchange-service.md) (created by `V1__12_create_exchange_and_outbox.sql`) | information | traced |
+| Tables `deposit_address`, `deposit_address_pool` | P7, P2 | [custody-service.md](../information/custody-service.md) (created by `V1__10_create_deposit_address.sql`) | information | traced |
+| Table `deposit`, `custody_outbox_*` | P2 | [custody-service.md](../information/custody-service.md) (created by `V2__17_create_deposit_and_outbox.sql`) | information | traced |
+| Table custody `shedlock` | P6 | [custody-service.md](../information/custody-service.md) (created by `V3__77_create_shedlock.sql`) | information | traced |
+| Table `transfer` | P3, P6 | [custody-service.md](../information/custody-service.md) (created by `V4__22_create_transfer.sql`) | information | traced |
+| Tables `deposit_watch`, `venue_outbox_*`, venue `shedlock` | P3, P6 | [venue-service.md](../information/venue-service.md) (created by `V1__23_create_deposit_watch_and_outbox.sql`) | information | traced |
+| Table `venue_order` | P3 | [venue-service.md](../information/venue-service.md) (created by `V2__25_create_venue_order.sql`) | information | traced |
+| Table `venue_withdrawal` | P3, P6 | [venue-service.md](../information/venue-service.md) (created by `V3__27_create_venue_withdrawal.sql`) | information | traced |
+| Tables `posting`, `posting_entry`, `posting_refusal` | P4 | [ledger-service.md](../information/ledger-service.md) (created by `V1__19_create_ledger.sql`) | information | traced |
+| View `account_balance_view` | P4 | [ledger-service.md](../information/ledger-service.md) (created by `V1__19_create_ledger.sql`) | information | traced |
+| Tables `ledger_service_outbox_*` | P4 | [ledger-service.md](../information/ledger-service.md) (created by `V2__19_create_outbox_tables.sql`) | information | traced |
+| Table `address_screening` | P1, P3 | [compliance-service.md](../information/compliance-service.md) (created by `V1__11_create_address_screening.sql`) | information | traced |
+| Tables `deposit_screening`, `compliance_service_outbox_*` | P3 | [compliance-service.md](../information/compliance-service.md) (created by `V2__20_create_deposit_screening_and_outbox.sql`) | information | traced |
+| Table `review_decision` | P1 | [compliance-service.md](../information/compliance-service.md) (created by `V3__37_create_review_decision_and_kyc_document.sql`) | information | traced |
 | Each component boundary drawn at level 2 | concurrency | Same name and container | component map | traced |
 
 ## Open questions

@@ -8,7 +8,7 @@
 | Secondary actors | BitGo (custody vendor), blockchain network |
 | Trigger | BitGo calls the transfer webhook for a wallet; the webhook is only a hint |
 | Preconditions | The Exchange waits in `AWAITING_DEPOSIT` with its Workflow running (UC-02). The transfer webhooks are registered (diagram 3). |
-| Specs | [deposit-notification](../../../../openspec/specs/deposit-notification/spec.md), [exchange-deposit](../../../../openspec/specs/exchange-deposit/spec.md), [deposit-drop](../../../../openspec/specs/deposit-drop/spec.md), [transfer-webhook-registration](../../../../openspec/specs/transfer-webhook-registration/spec.md) |
+| Specs | [deposit-notification](../../../../openspec/specs/deposit-notification/spec.md), [exchange-deposit](../../../../openspec/specs/exchange-deposit/spec.md), [deposit-drop](../../../../openspec/specs/deposit-drop/spec.md), [transfer-webhook-registration](../../../../openspec/specs/transfer-webhook-registration/spec.md), [custody-service](../../../../openspec/specs/custody-service/spec.md) |
 | ADRs | [ADR-0004](../../../adr/0004-custody-vendor-holds-keys.md), [ADR-0005](../../../adr/0005-temporal-drives-exchange-lifecycle.md), [ADR-0012](../../../adr/0012-guest-and-webhook-access.md), [ADR-0014](../../../adr/0014-kafka-for-asynchronous-communication.md), [ADR-0024](../../../adr/0024-the-exchange-workflow-asks-through-kafka.md) |
 
 ## Sequence 1: deposit seen, confirmed and posted

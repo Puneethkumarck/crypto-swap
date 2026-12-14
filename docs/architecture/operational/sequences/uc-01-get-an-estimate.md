@@ -8,7 +8,7 @@
 | Secondary actors | Binance (Venue) |
 | Trigger | The Guest opens the Exchange Form, picks a pair or types an amount on either side |
 | Preconditions | None. The routes are public and need no credential (ADR-0012). The Margin is configured (`ESTIMATE_MARGIN`). |
-| Specs | [guest-estimate](../../../../openspec/specs/guest-estimate/spec.md), [venue-quote](../../../../openspec/specs/venue-quote/spec.md), [exchange-form](../../../../openspec/specs/exchange-form/spec.md) |
+| Specs | [guest-estimate](../../../../openspec/specs/guest-estimate/spec.md), [venue-quote](../../../../openspec/specs/venue-quote/spec.md), [exchange-form](../../../../openspec/specs/exchange-form/spec.md), [website](../../../../openspec/specs/website/spec.md) |
 | ADRs | [ADR-0003](../../../adr/0003-floating-rates-only-in-v1.md), [ADR-0012](../../../adr/0012-guest-and-webhook-access.md), [ADR-0013](../../../adr/0013-crypto-amounts-beside-fiat-money.md), [ADR-0019](../../../adr/0019-vendor-failures-answer-503-or-500.md) |
 
 ## Sequence

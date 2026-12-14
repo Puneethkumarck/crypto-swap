@@ -29,7 +29,7 @@ flowchart LR
     U1["Creation request<br/>[Processing unit: HTTP request, WebAsyncTask 15 s]<br/>Guest API, Creation Guard, Estimator"]:::component
     U2["Guest action request<br/>[Processing unit: HTTP request]<br/>Refund Address, approval, view"]:::component
     U3["Ops Console request<br/>[Processing unit: HTTP request]<br/>Operator Key Filter, Ops Console API"]:::component
-    U4["Creation attempt cleanup<br/>[Processing unit: scheduled job, ShedLock]<br/>Every 10 min"]:::component
+    U4["Creation attempt cleanup<br/>[Processing unit: scheduled job, ShedLock]<br/>E19 Exchange Jobs, every 10 min"]:::component
     TREQ[("exchange_creation_request<br/>[Store: table]<br/>Unique channel and idempotency key")]:::store
     TATT[("exchange_creation_attempt<br/>[Store: table]")]:::store
     TEX[("exchange<br/>[Store: table, optimistic version]")]:::store
@@ -94,6 +94,6 @@ The browser makes the idempotency key before it creates an Exchange, so a resend
 
 The creation path calls three services synchronously before it writes anything for the Exchange. The address reservation in custody-service commits there first (P7). The Exchange row and the Workflow start entry then commit in one transaction. So an Exchange that exists always gets its Workflow (ADR-0024), but a reserved address does not always get an Exchange. If the write fails, if the 15 s budget cancels the task, or if exchange-service's 5 s read timeout ends a slow reservation, the slot stays with an Exchange ID that never committed until the same key is replayed.
 
-The creation limits are not serialised. `CreationLimiter.admit` records the attempt, then counts recent attempts and open Exchanges. Parallel requests from one IP each see the count from before the others commit their Exchange, so several can pass `max-open-unfunded`.
+The creation limits are not serialised. `CreationLimiter.admit` records the attempt, then counts recent attempts and open Exchanges. Parallel requests from one IP each see the count from before the others commit their Exchange, so several can pass `max-open-unfunded`. The `creation-limits` spec accepts this (a creation in flight does not count; the rate limit, which the spec requires to hold across concurrent requests, bounds them); see risk 5 in [README.md](README.md#top-concurrency-risks) and R8 in [performance-and-scalability.md](../perspectives/performance-and-scalability.md).
 
 After creation, three kinds of writer meet on the `exchange` row: Guest actions, operator actions and the Workflow's Activities (P3). None holds a lock. Each reads, changes and saves under the row's version. The loser of a race gets a retryable conflict: Temporal retries an Activity, and an HTTP caller gets 409 `CSW-EXC-0022`. Each change that the Workflow must hear about writes an outbox entry in the same transaction. The relay turns it into a Temporal signal for that Exchange, in the order of the Exchange's outbox records.

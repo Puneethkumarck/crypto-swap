@@ -117,7 +117,7 @@ Each persona and each process to its entry in [domain.md](domain.md).
 | Guest wallet and blockchain networks | process map | External systems paragraph | domain.md | matched |
 | Operator's client | P7 elements table | none: no Ops Console screen in the repository | domain.md "Assumed" | open |
 
-The trace from each action and data element of this view to the component that performs or carries it is in the context view: [../context/README.md](../context/README.md).
+The trace from each action and data element of this view to the component that performs or carries it is in the context view: [../context/README.md](../context/README.md). The trace from each data element to the table, column or derived value that holds it is in the information view: [../information/README.md](../information/README.md#trace).
 
 ## Open questions
 

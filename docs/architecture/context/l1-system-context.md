@@ -15,7 +15,7 @@ flowchart LR
   CS["crypto-swap<br/>[Software system]<br/>Estimates, holds the deposit, trades on a Venue,<br/>records the Ledger, pays out"]:::container
 
   W["Guest wallet<br/>[External system]<br/>Guest's own wallet"]:::external
-  CHAIN["Blockchain networks<br/>[External system]<br/>BTC, Ethereum, Tron"]:::external
+  CHAIN["Blockchain networks<br/>[External system]<br/>Bitcoin and Ethereum (USDT, USDC as ERC-20)"]:::external
   BG["BitGo<br/>[External system: custody vendor]<br/>Holds keys, Deposit Addresses, sends"]:::external
   BN["Binance<br/>[External system: Venue]<br/>Prices, Venue Orders, withdrawals"]:::external
   DI["Didit<br/>[External system: screening vendor]<br/>Address and transfer risk"]:::external
@@ -50,6 +50,6 @@ flowchart LR
 
 ## Narrative
 
-A **Guest** opens the website, gets an **Estimate** and creates an Exchange, giving a Recipient Address and optionally a Refund Address and email. crypto-swap asks **BitGo**, the custody vendor that holds the keys (ADR-0004), for a **Deposit Address** and shows it to the Guest. The Guest sends coins from their own wallet over a **blockchain network**. BitGo sees the transfer and calls crypto-swap's webhook. crypto-swap fetches the transfer from BitGo, then asks **Didit** to screen it. It sweeps the coins to **Binance**, the Venue (ADR-0001, ADR-0002), converts them with Venue Orders and has Binance withdraw the proceeds to the Recipient Address. Each change of Status can send an email through **Postmark** (ADR-0028). An **Operator** steps in when something needs a person: a compliance hold, a stopped Exchange, or a Write-off to approve.
+A **Guest** opens the website, gets an **Estimate** and creates an Exchange, giving a Recipient Address and optionally a Refund Address and email. crypto-swap asks **BitGo**, the custody vendor that holds the keys (ADR-0004), for a **Deposit Address** and shows it to the Guest. The Guest sends coins from their own wallet over a **blockchain network**: in v1 Bitcoin or Ethereum, the only values of the `Network` enums in exchange-service, custody-service and venue-service (BTC on Bitcoin; ETH, USDT and USDC on Ethereum). BitGo sees the transfer and calls crypto-swap's webhook. crypto-swap fetches the transfer from BitGo, then asks **Didit** to screen it. It sweeps the coins to **Binance**, the Venue (ADR-0001, ADR-0002), converts them with Venue Orders and has Binance withdraw the proceeds to the Recipient Address. Each change of Status can send an email through **Postmark** (ADR-0028). An **Operator** steps in when something needs a person: a compliance hold, a stopped Exchange, or a Write-off to approve.
 
 A **Delegate** (ADR-0006) is decided but not built. It would use the same Guest API, with a Minimum Receive.

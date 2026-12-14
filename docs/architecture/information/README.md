@@ -134,12 +134,16 @@ These are computed from stored data, or copied from it for indexing. None is a s
 | Idempotency references | Exchange ID, Stage name and attempt or number | See [events.md](events.md) |
 | Write-off Posting reference | `public_id` and the count of `RETRY` orders | `exchange_write_off_view.posting_retries` |
 | Search and list views | `exchange_search_view`, `exchange_creation_pause_view`, `exchange_unassigned_deposit_view`, `exchange_write_off_view` | Ops Console reads views, never the aggregate |
+| Assets and pairs | exchange-service's `Asset` enum and `Pair.all()` | `GuestController`; not stored |
+| Venue terms (price, limits, Venue fee, network fee) | Binance, read by venue-service on each request | `GET /internal/v1/quotes`; not stored by either service |
+| Estimate with its minimum and maximum | Venue terms and the configured Margin (`application.estimate.margin`) | `Estimator`; not stored. `exchange.receive_amount` keeps the Estimate made at creation, and the `approval` JSON column the fresh one of a re-check |
+| Private link | Exchange ID and the action secret, the secret in the URL fragment | Built in the browser (`website/src/exchange/private-link.ts`) and kept in its local storage; the server stores only `exchange.action_secret_hash` |
 
 The operator's review of a held deposit is stored twice: as the `review` JSON on `exchange` and as a `review_decision` row in compliance-service. compliance-service holds the compliance record. exchange-service holds the copy its Workflow acts on.
 
 ## Trace
 
-Each table to the component that owns it ([component map](../context/component-map.md)) and to the context flow that supplies its rows. The functional view is empty, so no functional data elements are traced yet.
+Each table to the component that owns it ([component map](../context/component-map.md)) and to the context flow that supplies its rows. Then each data element of the [functional view](../functional/README.md) to the table, column or derived value that holds it.
 
 | Item | In view | Traced to | In view | Status |
 |---|---|---|---|---|
@@ -155,10 +159,10 @@ Each table to the component that owns it ([component map](../context/component-m
 | `exchange_action_link_reissue` | information | E7; `/ops/v1/**` reissue via E2 | context | matched |
 | `exchange_unassigned_deposit`, `exchange_unassigned_deposit_history` | information | E15 Unassigned Deposits; `custody.deposit-notifications.v1` with no Exchange ID | context | matched |
 | `exchange_unassigned_deposit_return_order`, `exchange_unassigned_deposit_posting_retry` | information | E15; `/ops/v1/**` via E2 | context | matched |
-| `exchange_write_off`, `exchange_write_off_history` | information | E16 Write-offs; recorded from an in-process outbox entry (`WriteOffDueEntry`) that E8, E9 or E15 raise; no context flow names it | context | open |
+| `exchange_write_off`, `exchange_write_off_history` | information | E16 Write-offs; recorded by E12 Exchange Outbox from an outbox entry (`WriteOffDueEntry`) that E8, E9 or E15 raise; flow E12 to E16 "Write-off due" in l3-exchange-service diagram 2 | context | matched |
 | `exchange_write_off_order` | information | E16; `/ops/v1/write-offs/**` via E2 | context | matched |
 | `exchange_outbox_*` (3) | information | E12 Exchange Outbox | context | matched |
-| `shedlock` (exchange-service) | information | `CreationAttemptCleanupJob`; no component in the map owns exchange-service's scheduled jobs | context | open |
+| `shedlock` (exchange-service) | information | E19 Exchange Jobs (`CreationAttemptCleanupJob`) | context | matched |
 | `deposit_address_pool` | information | C3 Deposit Address Pool; seeded by `V1__10_create_deposit_address.sql`, no flow supplies it | context | open |
 | `deposit_address` | information | C3; `PUT /internal/v1/exchanges/{exchangeId}/deposit-address` [HTTP], BitGo address via C6, `custody.deposit-address-releases.v1` [Kafka] | context | matched |
 | `deposit`, `deposit_status_history` | information | C4 Deposit Tracker; `/webhooks/bitgo/transfers` via C2 and the BitGo transfer look-up | context | matched |
@@ -180,14 +184,40 @@ Each table to the component that owns it ([component map](../context/component-m
 | Each of the 18 Kafka events | information ([events.md](events.md)) | Topic row in the component map, with the same producer and consumer | context | matched |
 | `ExchangeStatusChangedEvent.status` | information | Component map row "Turns Status changes into email notices"; the event carries the shown Status, overlays included | context | matched |
 | 73 Stages, 11 Statuses | information ([stage-status.md](stage-status.md)) | E5 Exchange Aggregate | context | matched |
-| Functional data elements | functional | none: the functional view has no diagrams yet | functional | open |
+| Assets and pairs (P1) | functional [get-an-estimate](../functional/get-an-estimate.md) | Derived value "Assets and pairs": `Asset` enum and `Pair.all()`; not stored | information | matched |
+| Pair and amount (P1) | functional [get-an-estimate](../functional/get-an-estimate.md) | Not stored for an Estimate alone; once an Exchange is created, `exchange.send_asset`, `receive_asset`, `side`, `send_amount` | information [exchange-service](exchange-service.md) | matched |
+| Venue terms: price, limits, Venue fee, network fee (P1) | functional [get-an-estimate](../functional/get-an-estimate.md) | Derived value "Venue terms"; not stored | information | matched |
+| Margin (P1) | functional [get-an-estimate](../functional/get-an-estimate.md) | Configuration `application.estimate.margin`, no table. What one Exchange earned: its Postings to `MARGIN` (derived value "Margin of one Exchange") | information, [ledger-service](ledger-service.md) | matched |
+| Estimate with minimum and maximum (P1) | functional [get-an-estimate](../functional/get-an-estimate.md) | Derived value "Estimate with its minimum and maximum"; `exchange.receive_amount` keeps the one at creation | information [exchange-service](exchange-service.md) | matched |
+| Recipient Address, Refund Address, email (P2) | functional [create-an-exchange](../functional/create-an-exchange.md) | `exchange.recipient_address`, `refund_address`, `email`; their screenings in `address_screening` | information [exchange-service](exchange-service.md), [compliance-service](compliance-service.md) | matched |
+| Action secret (P2) | functional [create-an-exchange](../functional/create-an-exchange.md) | `exchange.action_secret_hash` (the hash only; the secret stays in the browser) | information [exchange-service](exchange-service.md) | matched |
+| Deposit Address (P2) | functional [create-an-exchange](../functional/create-an-exchange.md) | `deposit_address.address` with `exchange_id`; copied to `exchange.deposit_address` | information [custody-service](custody-service.md), [exchange-service](exchange-service.md) | matched |
+| Exchange ID, deadline, amount to send (P2) | functional [create-an-exchange](../functional/create-an-exchange.md) | `exchange.public_id`, `deposit_deadline`, `send_amount` | information [exchange-service](exchange-service.md) | matched |
+| Private link (P2) | functional [create-an-exchange](../functional/create-an-exchange.md) | Derived value "Private link"; not stored by the server | information | matched |
+| Deposit notification (P3) | functional [execute-an-exchange](../functional/execute-an-exchange.md) part A | `deposit` and `deposit_status_history`; event `DepositNotification`; held as `exchange.deposit` (or `exchange_extra_deposit`, `exchange_unassigned_deposit` for P5) | information [custody-service](custody-service.md), [events](events.md), [exchange-service](exchange-service.md) | matched |
+| Screening decision: proceed, hold or refuse (P3) | functional [execute-an-exchange](../functional/execute-an-exchange.md) part A | `deposit_screening.decision`; event `DepositScreeningDecision`; the Exchange's Stage records the outcome | information [compliance-service](compliance-service.md), [events](events.md) | matched |
+| Venue credit (P3) | functional [execute-an-exchange](../functional/execute-an-exchange.md) part B | `deposit_watch.credited_amount`, `credited_at`, status `CREDITED`; event `DepositCreditedEvent` | information [venue-service](venue-service.md), [events](events.md) | matched |
+| Fill: amount, proceeds, Venue fee (P3) | functional [execute-an-exchange](../functional/execute-an-exchange.md) part B | `venue_order.sold`, `proceeds`, `venue_fee`, `tradable_remainder`; copied into `exchange.venue_orders`; event `VenueOrderSettledEvent` | information [venue-service](venue-service.md), [exchange-service](exchange-service.md), [events](events.md) | matched |
+| Payout: amount, transaction hash, network fee (P3) | functional [execute-an-exchange](../functional/execute-an-exchange.md) part B | `venue_withdrawal.amount`, `transaction_hash`, `fee`; copied into `exchange.payout`; event `WithdrawalSettledEvent` | information [venue-service](venue-service.md), [exchange-service](exchange-service.md), [events](events.md) | matched |
+| Status change (P3, P6) | functional [execute-an-exchange](../functional/execute-an-exchange.md), [notify-the-guest](../functional/notify-the-guest.md) | Derived value "Status shown to the Guest", from `exchange.stage` and the overlay counts; event `ExchangeStatusChangedEvent` | information, [stage-status](stage-status.md), [events](events.md) | matched |
+| Refund Address (P4) | functional [refund-a-deposit](../functional/refund-a-deposit.md) | `exchange.refund_address`, `held_refund_address`, `refund_address_orders`, `held_refund_address_orders` | information [exchange-service](exchange-service.md) | matched |
+| Address screening decision (P4) | functional [refund-a-deposit](../functional/refund-a-deposit.md) | `address_screening.decision`; event `AddressScreeningDecision`; copied into `exchange.refund_screening` | information [compliance-service](compliance-service.md), [exchange-service](exchange-service.md), [events](events.md) | matched |
+| Refund transfer (P4) | functional [refund-a-deposit](../functional/refund-a-deposit.md) | `transfer` with purpose `REFUND` or `REFUND_FROM_HOLDING`; copied into `exchange.refund`; event `TransferSettledEvent` | information [custody-service](custody-service.md), [exchange-service](exchange-service.md), [events](events.md) | matched |
+| Unassigned deposit (P5) | functional [handle-irregular-deposits](../functional/handle-irregular-deposits.md) part A | `exchange_unassigned_deposit` and its history, return orders and Posting retries | information [exchange-service](exchange-service.md) | matched |
+| Claim on the holding wallet, never expires (P5) | functional [handle-irregular-deposits](../functional/handle-irregular-deposits.md) part B | No column of its own: `exchange.holding_move` or `exchange_extra_deposit.holding_move` records the move, and the coins stay owed in the Ledger (`OWED_TO_GUESTS` balance against `HOLDING_WALLET`). No expiry is stored | information [exchange-service](exchange-service.md), [ledger-service](ledger-service.md) | matched |
+| Action token (P6) | functional [notify-the-guest](../functional/notify-the-guest.md) | `exchange_action_token.token_hash`, `purpose` (the hash only) | information [exchange-service](exchange-service.md) | matched |
+| Email notice (P6) | functional [notify-the-guest](../functional/notify-the-guest.md) | `exchange_notice` (kind, outcome, Postmark message ID); the email body is not stored. A reissued link: `exchange_action_link_reissue` | information [exchange-service](exchange-service.md) | matched |
+| Review decision (P7) | functional [operate](../functional/operate.md) part A | `review_decision` in compliance-service; copy in `exchange.review` (or `exchange_extra_deposit.review_actions`) | information [compliance-service](compliance-service.md), [exchange-service](exchange-service.md) | matched |
+| Operator action record (P7) | functional [operate](../functional/operate.md) parts A and B | `exchange_operator_action` | information [exchange-service](exchange-service.md) | matched |
+| Write-off (P7) | functional [operate](../functional/operate.md) part B | `exchange_write_off`, its history and orders; once approved, a Posting to `LOSSES` | information [exchange-service](exchange-service.md), [ledger-service](ledger-service.md) | matched |
+| Creation pause (P7) | functional [operate](../functional/operate.md) part B | `exchange_creation_pause` and its history | information [exchange-service](exchange-service.md) | matched |
 
 ## Open questions
 
-1. **`exchange_write_off` has no supplying context flow.** Write-offs are recorded from an in-process outbox entry raised by the Exchange Workflow, the Extra Deposit Workflow or Unassigned Deposits. Should the component map show a flow from those components to E16 Write-offs?
-2. **exchange-service's `shedlock` has no owning component.** It serves `CreationAttemptCleanupJob`. Should the component map add an "Exchange Jobs" component, as custody-service has C7?
+1. **Answered: `exchange_write_off`'s supplying flow.** The component map's E12 Exchange Outbox records Write-offs that fall due, and l3-exchange-service draws the flow E12 to E16 "Write-off due".
+2. **Answered: exchange-service's `shedlock`.** The component map now has E19 Exchange Jobs, which owns `CreationAttemptCleanupJob` and its lock.
 3. **`deposit_address_pool` is reference data seeded by a migration.** Adding an Asset needs a new migration. Is that the intended way to add an Asset, and should the model show it as reference data?
 4. **The HTTP screening route does more than its row in the component map says.** `POST /internal/v1/screenings/recipient-address` also screens Refund Addresses given at creation or later and the destinations of Extra deposit and unassigned deposit returns. Should the route's purpose in the component map be widened?
 5. **Asset names differ across services.** custody-service uses `USDT_ERC20` and `USDC_ERC20`. The venue, ledger, compliance and exchange APIs use `USDT` and `USDC`, with the network implied (Ethereum). CONTEXT.md says an Asset is a coin on a specific network. Which name is canonical for the model, and where does the mapping live?
 6. **Temporal's own store is outside this model.** Workflow state (timers, signals, history) lives in Temporal's database, not in any service's. Should the information view list it, as the platform's store?
-7. **The functional view is empty.** No functional data elements could be traced to tables. Revisit this trace when the functional view exists.
+7. **Answered: functional data elements.** The functional view now exists, and each of its data elements is traced above. Five are not stored but derived (Assets and pairs, Venue terms, the Estimate, the private link, the Status), and one, the claim on the holding wallet, has no column of its own.

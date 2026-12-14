@@ -8,7 +8,7 @@
 | Secondary actors | Binance via venue-service (venue terms), Postmark (notice email) |
 | Trigger | Screening proceeds, or an operator releases a held deposit (UC-05) |
 | Preconditions | The Exchange is in `DEPOSIT_SCREENING_COMPLETED` or `DEPOSIT_RELEASED`. |
-| Specs | [exchange-approval](../../../../openspec/specs/exchange-approval/spec.md), [action-tokens](../../../../openspec/specs/action-tokens/spec.md), [exchange-status-page](../../../../openspec/specs/exchange-status-page/spec.md) |
+| Specs | [exchange-approval](../../../../openspec/specs/exchange-approval/spec.md), [action-tokens](../../../../openspec/specs/action-tokens/spec.md), [exchange-status-page](../../../../openspec/specs/exchange-status-page/spec.md), [exchange-refund](../../../../openspec/specs/exchange-refund/spec.md), [guest-estimate](../../../../openspec/specs/guest-estimate/spec.md), [venue-quote](../../../../openspec/specs/venue-quote/spec.md) |
 | ADRs | [ADR-0003](../../../adr/0003-floating-rates-only-in-v1.md), [ADR-0005](../../../adr/0005-temporal-drives-exchange-lifecycle.md), [ADR-0009](../../../adr/0009-exchange-id-to-view-action-secret-to-act.md), [ADR-0024](../../../adr/0024-the-exchange-workflow-asks-through-kafka.md), [ADR-0028](../../../adr/0028-email-notices-go-through-postmarks-http-api.md) |
 
 ## Sequence

@@ -218,6 +218,7 @@ Every component of level 3 is reached by at least one row above, except these, w
 |---|---|---|---|---|
 | W4 Information Pages | l3-website | domain.md, "information-pages supports P1 and P2" | functional | matched |
 | C7 Custody Jobs | l3-custody-service | Keeps "Learn of the transfer" working (webhook registration) | functional P3 | matched |
+| E19 Exchange Jobs | l3-exchange-service (elements table and its own section; not drawn, both diagrams are at 20 nodes) | Keeps "Check creation limits and pause" working: deletes creation attempts past the window | functional P2 | matched |
 | C6, V5, O5 vendor adapters | l3 files | The system actions that reach a vendor | functional P3, P4 | matched |
 | C8, V6, L4, O6 outboxes | l3 files | The result data elements of P3 and P4 | functional P3, P4 | matched |
 | L3 balances route | l3-ledger-service | none: no caller in v1 | none | open |
@@ -225,7 +226,7 @@ Every component of level 3 is reached by at least one row above, except these, w
 
 ## Corrections made to the component map
 
-The level 3 work checked [component-map.md](component-map.md) against the code. Its "Corrections from the level 3 review" section lists each change: the Estimate's network fee comes from Venue terms; the Exchange Outbox also delivers signals and records due Write-offs; the pool-level and balances routes have no caller; and several sources were widened.
+The level 3 work checked [component-map.md](component-map.md) against the code. Its "Corrections from the level 3 review" section lists each change in two groups. Found while writing the level 3 views: the Estimate's network fee comes from Venue terms; the Exchange Outbox also delivers signals and records due Write-offs; the pool-level and balances routes have no caller; and several sources were widened. Made after the cards were written, and then carried into them: the creation-attempt cleanup job belongs to E19 Exchange Jobs, not the Creation Guard; Action Tokens also store the secret's hash; the Workflow Activities are thin adapters over `ExchangeCommandHandler`; the Result Consumers also apply results with no Workflow; the Deposit Tracker, not the webhook receiver, checks the BitGo signature; and the Tracker also takes a private link.
 
 ## Open questions
 

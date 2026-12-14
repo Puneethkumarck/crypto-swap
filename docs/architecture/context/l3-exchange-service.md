@@ -2,12 +2,12 @@
 
 **Reader:** developers changing exchange-service. **Question:** which component of exchange-service does what, and what does it exchange with the other containers?
 
-exchange-service is the only service that knows what an Exchange is. It has 18 components, too many for one readable diagram, so this file has two:
+exchange-service is the only service that knows what an Exchange is. It has 19 components, too many for one readable diagram, so this file has two:
 
 1. **Guest and Ops side:** the HTTP APIs, creation, and the synchronous calls to the other services.
 2. **Workflow side:** the Exchange and Extra Deposit Workflows on Temporal, the outbox, the result consumers, and the notices.
 
-The Exchange Aggregate (E5), the Exchange Outbox (E12) and the Service Clients (E18) appear in both with the same card. Paths below are relative to `exchange-service/exchange-service/src/main/java/com/cryptoswap/exchange/`. All components store their data in the service's own MySQL database, `exchange_service`, which is left out of the diagrams.
+The Exchange Aggregate (E5), the Exchange Outbox (E12) and the Service Clients (E18) appear in both with the same card. Exchange Jobs (E19), the scheduled clean-up of creation attempts, is in neither diagram: each already has 20 nodes, so E19 is described under [Exchange Jobs](#exchange-jobs-e19-not-drawn) and in the elements table. Paths below are relative to `exchange-service/exchange-service/src/main/java/com/cryptoswap/exchange/`. All components store their data in the service's own MySQL database, `exchange_service`, which is left out of the diagrams.
 
 ## Diagram 1: Guest and Ops side
 
@@ -29,12 +29,12 @@ flowchart LR
     E2["Ops Console API<br/>[Component: REST controller]<br/>/ops/v1: Exchanges, reviews, recovery, deposits, Write-offs, pause, audit"]:::component
     E4["Estimator<br/>[Component: domain service]<br/>Builds an Estimate from Venue terms and Margin"]:::component
     E6["Creation Guard<br/>[Component: domain service]<br/>Creation limits per keyed IP hash, creation pause"]:::component
-    E7["Action Tokens<br/>[Component: domain + infra]<br/>Checks the action secret or token on every Guest action; reissues links"]:::component
+    E7["Action Tokens<br/>[Component: domain + infra]<br/>Stores the action secret hash, checks it or a token on every Guest action; reissues links"]:::component
     E5["Exchange Aggregate<br/>[Component: domain model + state machine]<br/>Exchange record, Stage, Status, allowed transitions"]:::component
     E15["Unassigned Deposits<br/>[Component: domain]<br/>Deposits no Exchange holds; return to sender"]:::component
     E16["Write-offs<br/>[Component: domain]<br/>Pending losses an operator approves or rejects"]:::component
     E17["Operator Audit Trail<br/>[Component: domain]<br/>Records each operator action in its change's transaction"]:::component
-    E12["Exchange Outbox<br/>[Component: transactional outbox]<br/>After commit: publishes events, starts and signals Workflows"]:::component
+    E12["Exchange Outbox<br/>[Component: transactional outbox]<br/>After commit: publishes events, starts Workflows, relays Guest and Operator signals, records due Write-offs"]:::component
     E18["Service Clients<br/>[Component: OpenFeign]<br/>Calls to custody, venue, compliance and ledger /internal/v1"]:::component
   end
 
@@ -108,10 +108,10 @@ flowchart LR
   subgraph EXW["exchange-service [Container: Spring Boot]"]
     E8["Exchange Workflow<br/>[Component: Temporal Workflow]<br/>One per Exchange: timers, sweep, conversion, payout, refund, cooldown"]:::component
     E9["Extra Deposit Workflow<br/>[Component: Temporal Workflow]<br/>One per Extra deposit: post, screen, return or refund"]:::component
-    E10["Workflow Activities<br/>[Component: Temporal Activities]<br/>Write the Stage and the request event in one transaction"]:::component
+    E10["Workflow Activities<br/>[Component: Temporal Activities]<br/>Thin adapters over the command handler, which writes the Stage and the request event in one transaction"]:::component
     E5["Exchange Aggregate<br/>[Component: domain model + state machine]<br/>Exchange record, Stage, Status, allowed transitions"]:::component
-    E12["Exchange Outbox<br/>[Component: transactional outbox]<br/>After commit: publishes events, starts and signals Workflows"]:::component
-    E11["Result Consumers<br/>[Component: Kafka consumers]<br/>Turn result events into Workflow signals; dead-letter consumers"]:::component
+    E12["Exchange Outbox<br/>[Component: transactional outbox]<br/>After commit: publishes events, starts Workflows, relays Guest and Operator signals, records due Write-offs"]:::component
+    E11["Result Consumers<br/>[Component: Kafka consumers]<br/>Turn result events into Workflow signals; apply results with no Workflow; dead-letter consumers"]:::component
     E15["Unassigned Deposits<br/>[Component: domain]<br/>Deposits no Exchange holds; return to sender"]:::component
     E16["Write-offs<br/>[Component: domain]<br/>Pending losses an operator approves or rejects"]:::component
     E13["Notifier<br/>[Component: Kafka consumer + domain]<br/>Turns Status changes into email notices"]:::component
@@ -181,9 +181,13 @@ venue and ledger topics take the optional `RESOURCE_NAME_PREFIX`. Every consumed
 
 ### Narrative: one sweep
 
-Follow **a sweep request**. The Exchange Workflow (E8) holds a screened, re-checked deposit. It calls a Workflow Activity (E10), which reads the Venue's funding address from venue-service and, through the Exchange Aggregate (E5), moves the Stage to sweep-triggered and writes a `RequestTransferCommand` to the Exchange Outbox (E12) in the same transaction ([ADR-0024](../../adr/0024-the-exchange-workflow-asks-through-kafka.md)). After commit, the outbox publishes it to `custody.transfer-requests.v1`, keyed by the Exchange ID, with a reference built from the Exchange ID and the Stage. custody-service sends it and answers on `custody.transfer-results.v1`. The Result Consumers (E11) read the `TransferSettledEvent`, apply it once to the Exchange record and signal the Workflow on Temporal. The Workflow wakes, asks for the Venue credit watch and the sweep's Posting the same way, and so on through conversion and payout. A result that does not come before its timer stops the Exchange for an operator ([ADR-0030](../../adr/0030-exchange-workflow-changes-replay-recorded-histories.md) keeps every Workflow change replay-safe).
+Follow **a sweep request**. The Exchange Workflow (E8) holds a screened, re-checked deposit. It calls a Workflow Activity (E10), a thin adapter that reads the Venue's funding address from venue-service and calls `ExchangeCommandHandler`. The handler, through the Exchange Aggregate (E5), moves the Stage to sweep-triggered and writes a `RequestTransferCommand` to the Exchange Outbox (E12) in the same transaction ([ADR-0024](../../adr/0024-the-exchange-workflow-asks-through-kafka.md)). After commit, the outbox publishes it to `custody.transfer-requests.v1`, keyed by the Exchange ID, with a reference built from the Exchange ID and the Stage. custody-service sends it and answers on `custody.transfer-results.v1`. The Result Consumers (E11) read the `TransferSettledEvent`, apply it once to the Exchange record and signal the Workflow on Temporal. The Workflow wakes, asks for the Venue credit watch and the sweep's Posting the same way, and so on through conversion and payout. A result that does not come before its timer stops the Exchange for an operator ([ADR-0030](../../adr/0030-exchange-workflow-changes-replay-recorded-histories.md) keeps every Workflow change replay-safe).
 
-Each Stage change that changes the Guest-facing Status also writes an `ExchangeStatusChangedEvent` to the outbox. The Notifier (E13) reads it back on its own consumer group, decides whether a notice is due, makes an action token, and sends the email through the Postmark Adapter (E14) ([ADR-0028](../../adr/0028-email-notices-go-through-postmarks-http-api.md)). Results with no Exchange go elsewhere: an unassigned deposit's reports and its return go to Unassigned Deposits (E15), and a Write-off's Posting result goes to Write-offs (E16).
+Each Stage change that changes the Guest-facing Status also writes an `ExchangeStatusChangedEvent` to the outbox. The Notifier (E13) reads it back on its own consumer group, decides whether a notice is due, makes an action token, and sends the email through the Postmark Adapter (E14) ([ADR-0028](../../adr/0028-email-notices-go-through-postmarks-http-api.md)). Results with no Workflow to signal are applied by E11 directly: an unassigned deposit's reports and its return go to Unassigned Deposits (E15), a Write-off's Posting result goes to Write-offs (E16), and a result for an Extra deposit that is already closed is applied to its record. When a Workflow raises a loss, the outbox records the Write-off that falls due in E16.
+
+## Exchange Jobs (E19, not drawn)
+
+Exchange Jobs (E19) is exchange-service's scheduled work. It has one job today, `CreationAttemptCleanupJob`: every 10 minutes it asks the creation limiter to delete the rows of `exchange_creation_attempt` that are past the creation-limit window, so the attempts the Creation Guard (E6) counts stay bounded. ShedLock (`creationAttemptCleanupTask`, in the `shedlock` table) keeps one run across instances. E19 talks to no other container and reads no Kafka topic; its only flow is the delete in the service's own database. It is not drawn because both diagrams are at the 20-node limit.
 
 ## Elements
 
@@ -194,11 +198,11 @@ Each Stage change that changes the Guest-facing Status also writes an `ExchangeS
 | E3 Operator Key Filter | Component | observed | `application/security/OperatorKeyFilter.java` |
 | E4 Estimator | Component | observed | `domain/estimate/Estimator.java` (depends on `VenueTermsProvider` and `Margin` only) |
 | E5 Exchange Aggregate | Component | observed | `domain/exchange`, `domain/statemachine` |
-| E6 Creation Guard | Component | observed | `domain/creationlimit`, `domain/creationpause`, `application/job/CreationAttemptCleanupJob.java` |
-| E7 Action Tokens | Component | observed | `infrastructure/token`, `domain/notice/ActionLinkReissue*` |
+| E6 Creation Guard | Component | observed | `domain/creationlimit`, `domain/creationpause` |
+| E7 Action Tokens | Component | observed | `infrastructure/token`, `infrastructure/db/actiontoken`, `domain/exchange/ActionToken*`, `domain/exchange/ActionCredentials.java`, `domain/notice/ActionLinkReissue*` |
 | E8 Exchange Workflow | Component | observed | `infrastructure/workflow/ExchangeWorkflow*` |
 | E9 Extra Deposit Workflow | Component | observed | `infrastructure/workflow/ExtraDepositWorkflow*` |
-| E10 Workflow Activities | Component | observed | `infrastructure/workflow/*Activities*` |
+| E10 Workflow Activities | Component | observed | `infrastructure/workflow/*Activities*`, delegating to `domain/exchange/ExchangeCommandHandler.java` |
 | E11 Result Consumers | Component | observed | `application/stream/*Consumer.java`; dispatch read in `PostingResultConsumer`, `TransferResultConsumer`, `DepositNotificationConsumer`, `DepositDroppedConsumer` |
 | E12 Exchange Outbox | Component | observed | `infrastructure/stream/ExchangeOutboxHandler.java` (starts Workflows, delivers signals, records due Write-offs, publishes to Kafka) |
 | E13 Notifier | Component | observed | `domain/notice`, `application/stream/ExchangeStatusNoticeConsumer.java` |
@@ -207,4 +211,5 @@ Each Stage change that changes the Guest-facing Status also writes an `ExchangeS
 | E16 Write-offs | Component | observed | `domain/writeoff` |
 | E17 Operator Audit Trail | Component | observed | `domain/operatoraction` |
 | E18 Service Clients | Component | observed | `infrastructure/client/{custody,venue,compliance,ledger}` |
+| E19 Exchange Jobs | Component (not drawn) | observed | `application/job/CreationAttemptCleanupJob.java`; schedule `application.schedule.creation-attempt-cleanup` in `application.yml` |
 | Ingress forwarding `/v1/guest/**` | Container: platform | observed locally | `local/proxy/nginx.conf` |

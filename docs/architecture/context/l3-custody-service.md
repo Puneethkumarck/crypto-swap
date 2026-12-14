@@ -21,9 +21,9 @@ flowchart LR
 
   subgraph CUS["custody-service [Container: Spring Boot]"]
     C1["Internal Custody API<br/>[Component: REST controller]<br/>Reserve Deposit Address, pool level, address validation, network fees"]:::component
-    C2["BitGo Webhook Receiver<br/>[Component: REST controller]<br/>/webhooks/bitgo/transfers; passes the raw body on as a hint"]:::component
+    C2["BitGo Webhook Receiver<br/>[Component: REST controller]<br/>/webhooks/bitgo/transfers; passes the raw body and signature on to C4"]:::component
     C3["Deposit Address Pool<br/>[Component: domain + consumer]<br/>Slots per Asset, reservation claim, cooldown, release"]:::component
-    C4["Deposit Tracker<br/>[Component: domain]<br/>Checks the signature, fetches the transfer, emits deposit and dropped notifications"]:::component
+    C4["Deposit Tracker<br/>[Component: domain]<br/>Checks the webhook signature, fetches the transfer, emits deposit and dropped notifications; keeps webhooks registered"]:::component
     C5["Transfer Executor<br/>[Component: domain + consumer]<br/>Sends sweeps, refunds and returns under a claim"]:::component
     C6["BitGo Wallet Adapter<br/>[Component: HTTP client]<br/>BitGo Express calls"]:::component
     C7["Custody Jobs<br/>[Component: scheduled jobs]<br/>Webhook reconciliation, overdue-confirmation alert"]:::component
@@ -40,7 +40,7 @@ flowchart LR
   KIN -- "RequestTransferCommand [Kafka]" --> C5
   BG -- "Transfer webhook [HTTPS]" --> ING
   ING -- "/webhooks/bitgo/transfers [HTTP] (assumed)" --> C2
-  C2 -- "Verified transfer hint" --> C4
+  C2 -- "Raw body and signature header" --> C4
   C6 -- "Transfer details" --> C4
   C4 -- "Outgoing send seen" --> C5
   C3 -- "New address request" --> C6
@@ -72,7 +72,7 @@ flowchart LR
 
 ## Narrative
 
-Follow **a deposit**. When exchange-service creates an Exchange, it calls `PUT /internal/v1/exchanges/{exchangeId}/deposit-address`; the Deposit Address Pool (C3) reserves a slot for that Exchange ID, asking BitGo for a new address only when the pool must grow ([ADR-0020](../../adr/0020-pool-slot-is-not-an-aggregate-yet.md)). The Guest sends coins. BitGo calls the webhook, which the ingress forwards to the BitGo Webhook Receiver (C2). C2 checks the signature and treats the body only as a hint ([ADR-0012](../../adr/0012-guest-and-webhook-access.md)). The Deposit Tracker (C4) fetches the transfer from BitGo through the BitGo Wallet Adapter (C6). An incoming transfer becomes a deposit record and a `DepositNotification`; one already notified that the chain drops becomes a `DepositDroppedNotification`. An outgoing transfer is passed to the Transfer Executor (C5) as the confirmation of a send. Both go out through the Custody Outbox (C8). Later, exchange-service asks for the sweep with a `RequestTransferCommand`. C5 commits a claim for the request's reference before it calls BitGo, so a redelivery never sends twice ([ADR-0022](../../adr/0022-a-vendor-send-is-held-by-a-claim.md)). It reports one `TransferSettledEvent` once the send is confirmed or fails. When the Exchange's cooldown ends, a `ReleaseDepositAddressCommand` returns the slot to the pool ([ADR-0029](../../adr/0029-the-deposit-address-release-asks-for-no-result.md)). Custody Jobs (C7) make sure BitGo holds one webhook per confirmation threshold on each wallet, and log an alert for sends whose confirmation is overdue.
+Follow **a deposit**. When exchange-service creates an Exchange, it calls `PUT /internal/v1/exchanges/{exchangeId}/deposit-address`; the Deposit Address Pool (C3) reserves a slot for that Exchange ID, asking BitGo for a new address only when the pool must grow ([ADR-0020](../../adr/0020-pool-slot-is-not-an-aggregate-yet.md)). The Guest sends coins. BitGo calls the webhook, which the ingress forwards to the BitGo Webhook Receiver (C2). C2 checks nothing itself: it passes the raw body and the signature header to the Deposit Tracker (C4), which checks the signature and treats the body only as a hint ([ADR-0012](../../adr/0012-guest-and-webhook-access.md)). C4 then fetches the transfer from BitGo through the BitGo Wallet Adapter (C6). An incoming transfer becomes a deposit record and a `DepositNotification`; one already notified that the chain drops becomes a `DepositDroppedNotification`. An outgoing transfer is passed to the Transfer Executor (C5) as the confirmation of a send. Both go out through the Custody Outbox (C8). Later, exchange-service asks for the sweep with a `RequestTransferCommand`. C5 commits a claim for the request's reference before it calls BitGo, so a redelivery never sends twice ([ADR-0022](../../adr/0022-a-vendor-send-is-held-by-a-claim.md)). It reports one `TransferSettledEvent` once the send is confirmed or fails. When the Exchange's cooldown ends, a `ReleaseDepositAddressCommand` returns the slot to the pool ([ADR-0029](../../adr/0029-the-deposit-address-release-asks-for-no-result.md)). Custody Jobs (C7) have C4 make sure BitGo holds one webhook per confirmation threshold on each wallet, and log an alert for sends whose confirmation is overdue.
 
 ## Elements
 
@@ -81,7 +81,7 @@ Follow **a deposit**. When exchange-service creates an Exchange, it calls `PUT /
 | C1 Internal Custody API | Component | observed | `application/controller/{depositaddress,address,networkfee}`, `domain/address`, `domain/transfer/NetworkFeeQueryHandler.java` |
 | C2 BitGo Webhook Receiver | Component | observed | `application/controller/webhook/BitGoWebhookController.java`; path from `BitGoProperties.TRANSFER_WEBHOOK_PATH` |
 | C3 Deposit Address Pool | Component | observed | `domain/depositaddress`, `application/stream/ReleaseDepositAddressConsumer.java` |
-| C4 Deposit Tracker | Component | observed | `domain/deposit`, `domain/webhook/TransferNoticeService.java` (routes a `Receive` to deposits and a `Send` to transfer confirmation) |
+| C4 Deposit Tracker | Component | observed | `domain/deposit`, `domain/webhook/TransferNoticeService.java` (checks the signature, routes a `Receive` to deposits and a `Send` to transfer confirmation), `domain/webhook/TransferWebhookService.java` (keeps the webhooks registered) |
 | C5 Transfer Executor | Component | observed | `domain/transfer`, `application/stream/RequestTransferConsumer.java` |
 | C6 BitGo Wallet Adapter | Component | observed | `infrastructure/client/bitgo` |
 | C7 Custody Jobs | Component | observed | `application/job/TransferWebhookReconciliationJob.java`, `TransferConfirmationOverdueJob.java` |
