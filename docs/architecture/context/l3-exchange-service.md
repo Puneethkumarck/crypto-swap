@@ -7,169 +7,103 @@ exchange-service is the only service that knows what an Exchange is. It has 19 c
 1. **Guest and Ops side:** the HTTP APIs, creation, and the synchronous calls to the other services.
 2. **Workflow side:** the Exchange and Extra Deposit Workflows on Temporal, the outbox, the result consumers, and the notices.
 
-The Exchange Aggregate (E5), the Exchange Outbox (E12) and the Service Clients (E18) appear in both with the same card. Exchange Jobs (E19), the scheduled clean-up of creation attempts, is in neither diagram: each already has 20 nodes, so E19 is described under [Exchange Jobs](#exchange-jobs-e19-not-drawn) and in the elements table. Paths below are relative to `exchange-service/exchange-service/src/main/java/com/cryptoswap/exchange/`. All components store their data in the service's own MySQL database, `exchange_service`, which is left out of the diagrams.
+The Exchange Aggregate (E5), the Exchange Outbox (E12) and the Service Clients (E18) appear in both. Exchange Jobs (E19), the scheduled clean-up of creation attempts, is drawn only in diagram 1; it is described under [Exchange Jobs](#exchange-jobs-e19) and in the elements table. Paths below are relative to `exchange-service/exchange-service/src/main/java/com/cryptoswap/exchange/`. All components store their data in the service's own MySQL database, `exchange_service`, which diagram 1 shows under the Repositories and diagram 2 leaves out.
 
 ## Diagram 1: Guest and Ops side
 
-```mermaid
-flowchart LR
-  classDef person fill:#e5e7eb,stroke:#374151
-  classDef external fill:#d1d5db,stroke:#374151,stroke-dasharray:4
-  classDef container fill:#bfdbfe,stroke:#1e3a8a
-  classDef component fill:#ccfbf1,stroke:#115e59
-  classDef store fill:#bbf7d0,stroke:#166534
-  classDef infra fill:#fde68a,stroke:#92400e
+![exchange-service, Guest and Ops side, in six hexagonal layers: callers (Kafka result topics, Guest, Operator); inbound adapters (Result Consumers, Guest API, Ops Console API, Exchange Jobs, Notifier); orchestration (Exchange and Extra Deposit Workflows, Workflow Activities); domain (Exchange Aggregate; Estimator, Creation Guard, Action Tokens; Unassigned Deposits, Write-offs, Operator Audit Trail); outbound adapters (Exchange Outbox, Service Clients, Repositories, Postmark Adapter); dependencies (Kafka request topics, Temporal, the other services, MySQL, Postmark)](../img/ctx_l3_exchange_service_1.svg)
 
-  ING["Ingress<br/>[Container: platform, nginx locally]<br/>One origin; forwards only public routes"]:::infra
-  OP(["Operator<br/>[Persona: internal]<br/>Reviews, recovers and approves"]):::person
-
-  subgraph EXS["exchange-service [Container: Spring Boot]"]
-    E1["Guest API<br/>[Component: REST controller]<br/>/v1/guest: assets, pairs, limits, Estimates, create, view, refund address, approval"]:::component
-    E3["Operator Key Filter<br/>[Component: Spring Security]<br/>Admits /ops/v1 by operator key hash, names the operator"]:::component
-    E2["Ops Console API<br/>[Component: REST controller]<br/>/ops/v1: Exchanges, reviews, recovery, deposits, Write-offs, pause, audit"]:::component
-    E4["Estimator<br/>[Component: domain service]<br/>Builds an Estimate from Venue terms and Margin"]:::component
-    E6["Creation Guard<br/>[Component: domain service]<br/>Creation limits per keyed IP hash, creation pause"]:::component
-    E7["Action Tokens<br/>[Component: domain + infra]<br/>Stores the action secret hash, checks it or a token on every Guest action; reissues links"]:::component
-    E5["Exchange Aggregate<br/>[Component: domain model + state machine]<br/>Exchange record, Stage, Status, allowed transitions"]:::component
-    E15["Unassigned Deposits<br/>[Component: domain]<br/>Deposits no Exchange holds; return to sender"]:::component
-    E16["Write-offs<br/>[Component: domain]<br/>Pending losses an operator approves or rejects"]:::component
-    E17["Operator Audit Trail<br/>[Component: domain]<br/>Records each operator action in its change's transaction"]:::component
-    E12["Exchange Outbox<br/>[Component: transactional outbox]<br/>After commit: publishes events, starts Workflows, relays Guest and Operator signals, records due Write-offs"]:::component
-    E18["Service Clients<br/>[Component: OpenFeign]<br/>Calls to custody, venue, compliance and ledger /internal/v1"]:::component
-  end
-
-  CU["custody-service<br/>[Container: Spring Boot]<br/>Deposit Address pool, deposits, transfers"]:::container
-  VE["venue-service<br/>[Container: Spring Boot]<br/>Venue terms, funding, Venue Orders, withdrawals"]:::container
-  CO["compliance-service<br/>[Container: Spring Boot]<br/>Screening, policy, compliance record"]:::container
-  LE["ledger-service<br/>[Container: Spring Boot]<br/>Double-entry Postings and balances"]:::container
-  T["Temporal<br/>[Container: workflow engine]<br/>Exchange and Extra Deposit Workflows"]:::infra
-  K[("Kafka<br/>[Container: message broker]<br/>Request topics, see diagram 2")]:::infra
-
-  ING <-- "Pair, amount, addresses, action secret / Estimates, Exchange views [HTTP /v1/guest]" --> E1
-  OP -- "Orders and reads with the operator key [HTTP /ops/v1, private network]" --> E3
-  E3 -- "Admitted request, operator name" --> E2
-  E1 -- "Pair and amount" --> E4
-  E1 -- "Creation request, keyed IP hash" --> E6
-  E1 -- "Action secret or token" --> E7
-  E1 -- "New Exchange, Refund Address, approval answer" --> E5
-  E18 -- "Venue terms" --> E4
-  E18 -- "Deposit Address, address validation, screening decision" --> E5
-  E2 -- "Review, recovery and Refund Address orders" --> E5
-  E2 -- "Pause or resume" --> E6
-  E2 -- "Action link reissue" --> E7
-  E2 -- "Return order, Posting retry" --> E15
-  E2 -- "Approve, reject, retry" --> E16
-  E2 -- "Operator, action, reason" --> E17
-  E18 -- "Postings, compliance record" --> E2
-  E5 -- "Workflow start, Guest and Operator signals" --> E12
-  E15 -- "Return and Posting requests" --> E12
-  E16 -- "Write-off Posting request" --> E12
-  E12 -- "Start, signal [Temporal gRPC]" --> T
-  E12 -- "Request events [Kafka]" --> K
-  CU -- "Deposit Address, validation result, network-fee estimate [HTTP /internal]" --> E18
-  VE -- "Venue terms, funding address [HTTP /internal]" --> E18
-  E18 <-- "Address to screen, review decision, KYC link / screening decision, compliance record [HTTP /internal]" --> CO
-  LE -- "Postings of an Exchange [HTTP /internal]" --> E18
-```
-
-| Shape / style | Meaning |
+| Notation | Meaning |
 |---|---|
-| Stadium, grey | Persona |
-| Rectangle, teal | Component of exchange-service |
-| Rectangle, blue | Neighbouring container we build |
-| Amber | Platform container we run but do not write (ingress, Temporal, Kafka) |
-| Box titled `exchange-service [Container]` | The container; nesting means *contains* |
-| Solid arrow | Data flow, pointing the way the data moves; a read is drawn from the element that answers |
-| Two-headed arrow | Both directions; the label reads `out / in` from the left-hand element |
-| `[HTTP /internal]` | Synchronous call under `/internal/v1/**`, admitted only by the private network ([ADR-0017](../../adr/0017-internal-routes-behind-the-network.md)) |
-| `[HTTP /ops/v1, private network]` | Ops Console route, admitted by an operator key ([ADR-0025](../../adr/0025-operators-are-admitted-by-a-key-from-configuration.md)) |
-| `[Temporal gRPC]` | Workflow start or signal sent to the Temporal server |
-| `[Kafka]` | Asynchronous event written through the outbox ([ADR-0014](../../adr/0014-kafka-for-asynchronous-communication.md)) |
+| Numbered band | One layer. Read top to bottom: each layer uses the one below it |
+| Box | An element: name, [type: technology], what it does |
+| Box directly under another | The lower box is what the upper one uses |
+| Dashed strip between layers | How the upper layer reaches the lower one; chips name the transport |
+| Chips in a box | Parts, routes or topics the element holds |
+| Dashed border | Outside the system |
+| Colour | Blue: ours, applications. Purple: platform. Green: money movers. Amber: books and checks. Teal: front door. Grey: people and vendors |
+| Layers 2 to 5 | The hexagonal layers of exchange-service: inbound adapters (`application`), orchestration, domain (`domain`), outbound adapters (`infrastructure`). ArchUnit enforces the direction |
+| Box in layers 2 to 5 | A component of exchange-service; the type line starts with its ID (E1–E19) from [component-map.md](component-map.md). A box named by IDs holds several components that share a layer and a role, one chip each |
+| Numbers in a strip | The flows of the table below that cross it. A flow into the Domain layer reaches any component in it |
+| Kafka at the top and at the bottom | Its result topics drive the service from the top; its request topics are written at the bottom |
+
+| # | From → to | What it carries |
+|---|---|---|
+| 1 | Guest → Guest API (E1) | `/v1/guest/**` through the Ingress |
+| 2 | Operator → Ops Console API (E2) | `/ops/v1/**`, admitted by the Operator Key Filter (E3, ADR-0025) |
+| 3 | Kafka result topics → Result Consumers (E11) | Deposit, transfer, credit, Venue Order, withdrawal, Posting and screening results |
+| 4 | Result Consumers → Workflows (E8, E9) | Signals by Exchange ID. Some results are applied with no Workflow, through flow 9's domain |
+| 5 | Workflows → Workflow Activities (E10) | One Activity per step |
+| 6 | Activities → Exchange Aggregate (E5) | Commands through `ExchangeCommandHandler`: change the Stage and write the request event in one transaction (ADR-0024) |
+| 7 | Guest API → domain | Estimate (E4), creation checks (E6), action secret (E7), new Exchange (E5) |
+| 8 | Ops Console API → domain | Reviews, recovery, Refund Address, Unassigned deposits, Write-offs, pause, audit (E15–E17) |
+| 9 | Domain → Exchange Outbox (E12) | Events, Workflow starts, Guest and Operator signals, due Write-offs, in the same commit |
+| 10 | Domain → Service Clients (E18) | Synchronous reads: Deposit Address, address checks, terms, funding address, screening, Postings |
+| 11 | Domain → Repositories | Exchange, tokens, notices, limits, audit records |
+| 12 | Notifier (E13) → Postmark Adapter (E14) | Composed notice (ADR-0028) |
+| 13 | Outbox → Kafka request topics | Request events, keyed by Exchange ID |
+| 14 | Outbox → Temporal | Workflow start and signals, retried until accepted |
+| 15 | Service Clients → other services | `/internal/v1/**` (ADR-0017) |
+| 16 | Postmark Adapter → Postmark | Email over HTTPS |
+| 17 | Repositories → MySQL | `exchange_service` database |
+| 18 | Exchange Jobs (E19) → domain | Deletes old creation attempts |
 
 ### Narrative: one creation
 
 Follow **a new Exchange**. The Guest's browser posts a creation through the ingress to the Guest API (E1). The Creation Guard (E6) checks the attempts and open Exchanges for the Guest's keyed IP hash and whether the pair is paused ([ADR-0027](../../adr/0027-creation-limits-key-on-a-keyed-hash-of-an-ingress-set-ip.md)). The Estimator (E4) makes a fresh Estimate from venue-service's terms. Through the Service Clients (E18), custody-service validates the addresses, compliance-service screens them, and custody-service reserves a Deposit Address. The Exchange Aggregate (E5) records the Exchange with the action secret's hash and, in the same transaction, writes a Workflow start to the Exchange Outbox (E12). After commit, the outbox starts the Exchange Workflow on Temporal, keyed by the Exchange ID ([ADR-0005](../../adr/0005-temporal-drives-exchange-lifecycle.md)). Later Guest actions (a Refund Address, an approval answer) pass the Action Tokens check (E7) and reach the Workflow the same way, as signals through the outbox.
 
-An Operator's request is admitted by the Operator Key Filter (E3) and handled by the Ops Console API (E2). Each order changes its domain (E5, E6, E15, E16) and writes an Operator Audit Trail (E17) record in the same transaction ([ADR-0026](../../adr/0026-an-operator-action-is-recorded-in-the-transaction-of-its-change.md)). A review decision is first recorded in compliance-service. Reads of Postings and the compliance record go straight to ledger-service and compliance-service. A reissued action link is emailed through the Postmark Adapter (E14); that flow, E7 to E14, is not drawn because E14 is in diagram 2.
+An Operator's request is admitted by the Operator Key Filter (E3) and handled by the Ops Console API (E2). Each order changes its domain (E5, E6, E15, E16) and writes an Operator Audit Trail (E17) record in the same transaction ([ADR-0026](../../adr/0026-an-operator-action-is-recorded-in-the-transaction-of-its-change.md)). A review decision is first recorded in compliance-service. Reads of Postings and the compliance record go straight to ledger-service and compliance-service. A reissued action link is emailed through the Postmark Adapter (E14); that flow, E7 to E14, is not in diagram 1's flow table.
 
 ## Diagram 2: Workflow side
 
-```mermaid
-flowchart LR
-  classDef person fill:#e5e7eb,stroke:#374151
-  classDef external fill:#d1d5db,stroke:#374151,stroke-dasharray:4
-  classDef container fill:#bfdbfe,stroke:#1e3a8a
-  classDef component fill:#ccfbf1,stroke:#115e59
-  classDef store fill:#bbf7d0,stroke:#166534
-  classDef infra fill:#fde68a,stroke:#92400e
+![exchange-service, Workflow side, in six hexagonal layers: callers (Kafka Status topic, Kafka result topics, Temporal); inbound adapters (Notifier, Result Consumers); orchestration (Workflow Activities, Exchange and Extra Deposit Workflows); domain (Unassigned Deposits, Write-offs, Exchange Aggregate); outbound adapters (Postmark Adapter, Service Clients, Exchange Outbox); dependencies (Postmark, custody-service and venue-service, Temporal, Kafka request topics)](../img/ctx_l3_exchange_service_2.svg)
 
-  T["Temporal<br/>[Container: workflow engine]<br/>Exchange and Extra Deposit Workflows"]:::infra
-
-  subgraph EXW["exchange-service [Container: Spring Boot]"]
-    E8["Exchange Workflow<br/>[Component: Temporal Workflow]<br/>One per Exchange: timers, sweep, conversion, payout, refund, cooldown"]:::component
-    E9["Extra Deposit Workflow<br/>[Component: Temporal Workflow]<br/>One per Extra deposit: post, screen, return or refund"]:::component
-    E10["Workflow Activities<br/>[Component: Temporal Activities]<br/>Thin adapters over the command handler, which writes the Stage and the request event in one transaction"]:::component
-    E5["Exchange Aggregate<br/>[Component: domain model + state machine]<br/>Exchange record, Stage, Status, allowed transitions"]:::component
-    E12["Exchange Outbox<br/>[Component: transactional outbox]<br/>After commit: publishes events, starts Workflows, relays Guest and Operator signals, records due Write-offs"]:::component
-    E11["Result Consumers<br/>[Component: Kafka consumers]<br/>Turn result events into Workflow signals; apply results with no Workflow; dead-letter consumers"]:::component
-    E15["Unassigned Deposits<br/>[Component: domain]<br/>Deposits no Exchange holds; return to sender"]:::component
-    E16["Write-offs<br/>[Component: domain]<br/>Pending losses an operator approves or rejects"]:::component
-    E13["Notifier<br/>[Component: Kafka consumer + domain]<br/>Turns Status changes into email notices"]:::component
-    E14["Postmark Adapter<br/>[Component: HTTP client]<br/>Sends notices through Postmark"]:::component
-    E18["Service Clients<br/>[Component: OpenFeign]<br/>Calls to custody, venue, compliance and ledger /internal/v1"]:::component
-  end
-
-  KCU[("custody topics<br/>[Topic: Kafka]<br/>Transfer requests, address releases; deposits, drops, transfer results")]:::store
-  KVE[("venue topics<br/>[Topic: Kafka]<br/>Watch, Venue Order, withdraw commands; their status")]:::store
-  KLE[("ledger topics<br/>[Topic: Kafka]<br/>Posting requests and results")]:::store
-  KCO[("compliance topics<br/>[Topic: Kafka]<br/>Screening requests and decisions")]:::store
-  KST[("Status topic<br/>[Topic: Kafka]<br/>exchange-exchange-status-notifications")]:::store
-  CU["custody-service<br/>[Container: Spring Boot]<br/>Deposit Address pool, deposits, transfers"]:::container
-  VE["venue-service<br/>[Container: Spring Boot]<br/>Venue terms, funding, Venue Orders, withdrawals"]:::container
-  PM["Postmark<br/>[External system: email vendor]<br/>Delivers email notices"]:::external
-
-  E12 -- "Start, signal [Temporal gRPC]" --> T
-  T -- "Workflow tasks [Temporal gRPC]" --> E8
-  T -- "Workflow tasks [Temporal gRPC]" --> E9
-  E8 -- "Activity calls [Temporal]" --> E10
-  E9 -- "Activity calls [Temporal]" --> E10
-  E10 -- "Stage change" --> E5
-  E5 -- "Request event, Status change, in the Stage's transaction" --> E12
-  E18 -- "Network-fee estimate, funding address" --> E10
-  CU -- "Network-fee estimate [HTTP /internal]" --> E18
-  VE -- "Funding address [HTTP /internal]" --> E18
-  E12 -- "Transfer requests, address releases [Kafka]" --> KCU
-  E12 -- "Watch, Venue Order, withdraw commands [Kafka]" --> KVE
-  E12 -- "Posting requests [Kafka]" --> KLE
-  E12 -- "Deposit and Refund Address screening requests [Kafka]" --> KCO
-  KCU -- "Deposits, drops, transfer results [Kafka]" --> E11
-  KVE -- "Credits, fills, withdrawals [Kafka]" --> E11
-  KLE -- "Posting results [Kafka]" --> E11
-  KCO -- "Screening decisions [Kafka]" --> E11
-  E11 -- "Result as a signal [Temporal gRPC]" --> T
-  E11 -- "Unassigned deposit reports, return and Posting results" --> E15
-  E11 -- "Write-off Posting results" --> E16
-  E12 -- "Write-off due" --> E16
-  E12 -- "Status change [Kafka]" --> KST
-  KST -- "Status change [Kafka, own consumer group]" --> E13
-  E13 -- "Email notice with action token" --> E14
-  E14 -- "Email [HTTPS]" --> PM
-```
-
-| Shape / style | Meaning |
+| Notation | Meaning |
 |---|---|
-| Rectangle, teal | Component of exchange-service |
-| Rectangle, blue | Neighbouring container we build |
-| Amber | Platform container (Temporal) |
-| Cylinder, green | Kafka topics, grouped by the service on the other side; exact names in the table below |
-| Rectangle, dashed border | External system |
-| Box titled `exchange-service [Container]` | The container; nesting means *contains* |
-| Solid arrow | Data flow, pointing the way the data moves |
-| `[Temporal]`, `[Temporal gRPC]` | Workflow task, Activity call or signal through the Temporal server |
-| `[Kafka]` | Asynchronous event; exchange-service publishes only through its outbox ([ADR-0014](../../adr/0014-kafka-for-asynchronous-communication.md)) |
-| `[HTTP /internal]` | Synchronous call under `/internal/v1/**` ([ADR-0017](../../adr/0017-internal-routes-behind-the-network.md)) |
+| Numbered band | One layer. Read top to bottom: each layer uses the one below it |
+| Box | An element: name, [type: technology], what it does |
+| Box directly under another | The lower box is what the upper one uses |
+| Dashed strip between layers | How the upper layer reaches the lower one; chips name the transport |
+| Chips in a box | Parts, routes or topics the element holds |
+| Dashed border | Outside the system |
+| Colour | Blue: ours, applications. Purple: platform. Green: money movers. Amber: books and checks. Teal: front door. Grey: people and vendors |
+| Box in layers 2 to 5 | A component of exchange-service; the type line starts with its ID from [component-map.md](component-map.md). Workflows holds E8 and E9, one chip each |
+| Numbers in a strip | The flows of the table below that cross it |
+| Kafka and Temporal at the top and at the bottom | At the top they drive the service (result topics, the Status topic, Workflow tasks); at the bottom the service writes to them (request topics, the Status topic, starts and signals). Topic names are in the second table below |
+| `Temporal gRPC` | Workflow task, Activity call or signal through the Temporal server |
+| `Kafka` | Asynchronous event; exchange-service publishes only through its outbox ([ADR-0014](../../adr/0014-kafka-for-asynchronous-communication.md)) |
+| `HTTP /internal` | Synchronous call under `/internal/v1/**` ([ADR-0017](../../adr/0017-internal-routes-behind-the-network.md)) |
 
-| Box | Topic (published by exchange-service) | Topic (consumed by exchange-service) |
+| # | From → to | What it carries | Transport |
+|---|---|---|---|
+| 1 | E12 Exchange Outbox → Temporal | Start, signal | Temporal gRPC |
+| 2 | Temporal → E8 Exchange Workflow | Workflow tasks. E8: one per Exchange; timers, sweep, conversion, payout, refund, cooldown | Temporal gRPC |
+| 3 | Temporal → E9 Extra Deposit Workflow | Workflow tasks. E9: one per Extra deposit; post, screen, return or refund | Temporal gRPC |
+| 4 | E8 → E10 Workflow Activities | Activity calls | Temporal |
+| 5 | E9 → E10 | Activity calls | Temporal |
+| 6 | E10 → E5 Exchange Aggregate | Stage change | in process |
+| 7 | E5 → E12 | Request event, Status change, in the Stage's transaction | in process |
+| 8 | E18 Service Clients → E10 | Network-fee estimate, funding address | in process |
+| 9 | custody-service → E18 | Network-fee estimate | HTTP `/internal` |
+| 10 | venue-service → E18 | Funding address | HTTP `/internal` |
+| 11 | E12 → custody topics | Transfer requests, address releases | Kafka |
+| 12 | E12 → venue topics | Watch, Venue Order, withdraw commands | Kafka |
+| 13 | E12 → ledger topics | Posting requests | Kafka |
+| 14 | E12 → compliance topics | Deposit and Refund Address screening requests | Kafka |
+| 15 | custody topics → E11 Result Consumers | Deposits, drops, transfer results | Kafka |
+| 16 | venue topics → E11 | Credits, fills, withdrawals | Kafka |
+| 17 | ledger topics → E11 | Posting results | Kafka |
+| 18 | compliance topics → E11 | Screening decisions | Kafka |
+| 19 | E11 → Temporal | Result as a signal | Temporal gRPC |
+| 20 | E11 → E15 Unassigned Deposits | Unassigned deposit reports, return and Posting results | in process |
+| 21 | E11 → E16 Write-offs | Write-off Posting results | in process |
+| 22 | E12 → E16 | Write-off due | in process |
+| 23 | E12 → Status topic | Status change | Kafka |
+| 24 | Status topic → E13 Notifier | Status change, on its own consumer group | Kafka |
+| 25 | E13 → E14 Postmark Adapter | Email notice with action token | in process |
+| 26 | E14 → Postmark | Email | HTTPS |
+
+| Kafka chip | Topic (published by exchange-service) | Topic (consumed by exchange-service) |
 |---|---|---|
 | custody topics | `custody.transfer-requests.v1` (RequestTransferCommand), `custody.deposit-address-releases.v1` (ReleaseDepositAddressCommand) | `custody.deposit-notifications.v1`, `custody.deposit-dropped-notifications.v1`, `custody.transfer-results.v1` |
 | venue topics | `venue-watch-deposit-commands`, `venue-place-order-commands`, `venue-withdraw-commands` | `venue-deposit-watch-status-notifications`, `venue-venue-order-status-notifications`, `venue-withdrawal-status-notifications` |
@@ -185,9 +119,9 @@ Follow **a sweep request**. The Exchange Workflow (E8) holds a screened, re-chec
 
 Each Stage change that changes the Guest-facing Status also writes an `ExchangeStatusChangedEvent` to the outbox. The Notifier (E13) reads it back on its own consumer group, decides whether a notice is due, makes an action token, and sends the email through the Postmark Adapter (E14) ([ADR-0028](../../adr/0028-email-notices-go-through-postmarks-http-api.md)). Results with no Workflow to signal are applied by E11 directly: an unassigned deposit's reports and its return go to Unassigned Deposits (E15), a Write-off's Posting result goes to Write-offs (E16), and a result for an Extra deposit that is already closed is applied to its record. When a Workflow raises a loss, the outbox records the Write-off that falls due in E16.
 
-## Exchange Jobs (E19, not drawn)
+## Exchange Jobs (E19)
 
-Exchange Jobs (E19) is exchange-service's scheduled work. It has one job today, `CreationAttemptCleanupJob`: every 10 minutes it asks the creation limiter to delete the rows of `exchange_creation_attempt` that are past the creation-limit window, so the attempts the Creation Guard (E6) counts stay bounded. ShedLock (`creationAttemptCleanupTask`, in the `shedlock` table) keeps one run across instances. E19 talks to no other container and reads no Kafka topic; its only flow is the delete in the service's own database. It is not drawn because both diagrams are at the 20-node limit.
+Exchange Jobs (E19) is exchange-service's scheduled work. It has one job today, `CreationAttemptCleanupJob`: every 10 minutes it asks the creation limiter to delete the rows of `exchange_creation_attempt` that are past the creation-limit window, so the attempts the Creation Guard (E6) counts stay bounded. ShedLock (`creationAttemptCleanupTask`, in the `shedlock` table) keeps one run across instances. E19 talks to no other container and reads no Kafka topic; its only flow is the delete in the service's own database. Diagram 1 shows it among the inbound adapters; flow 18 is that delete.
 
 ## Elements
 
@@ -211,5 +145,5 @@ Exchange Jobs (E19) is exchange-service's scheduled work. It has one job today, 
 | E16 Write-offs | Component | observed | `domain/writeoff` |
 | E17 Operator Audit Trail | Component | observed | `domain/operatoraction` |
 | E18 Service Clients | Component | observed | `infrastructure/client/{custody,venue,compliance,ledger}` |
-| E19 Exchange Jobs | Component (not drawn) | observed | `application/job/CreationAttemptCleanupJob.java`; schedule `application.schedule.creation-attempt-cleanup` in `application.yml` |
+| E19 Exchange Jobs | Component | observed | `application/job/CreationAttemptCleanupJob.java`; schedule `application.schedule.creation-attempt-cleanup` in `application.yml` |
 | Ingress forwarding `/v1/guest/**` | Container: platform | observed locally | `local/proxy/nginx.conf` |
