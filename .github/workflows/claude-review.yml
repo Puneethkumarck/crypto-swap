@@ -1,12 +1,16 @@
 # Claude reviews each pull request and posts its findings as inline comments.
 # It needs the ANTHROPIC_API_KEY repository secret. GitHub gives no secrets to runs
-# from forks, so only pull requests from branches of this repository are reviewed.
-# The review is advice: make check on the author's machine stays the gate before merge.
+# from forks, so the job runs only for branches of this repository; it also skips
+# drafts. The review is advice and never a required check: make check on the
+# author's machine stays the gate before merge (docs/agents/harness.md).
 name: claude-review
 
 on:
   pull_request:
     types: [opened, synchronize, ready_for_review, reopened]
+
+# Nothing by default; the job asks for what it needs.
+permissions: {}
 
 # A newer push to the same pull request replaces a review still running.
 concurrency:
@@ -16,20 +20,27 @@ concurrency:
 jobs:
   review:
     name: Claude review
-    if: github.event.pull_request.draft == false
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
       pull-requests: read
       issues: read
+      # The action trades a GitHub OIDC token for a Claude GitHub App token,
+      # which is what posts the comments.
       id-token: write
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 1
+          persist-credentials: false
 
-      - uses: anthropics/claude-code-action@v1
+      # A third-party action that holds a secret is pinned to a commit, not a tag.
+      # Bump it by hand: this repository has no Dependabot.
+      - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           plugin_marketplaces: "https://github.com/anthropics/claude-plugins-official.git"
