@@ -1,6 +1,6 @@
 # Runs the full check on every push to main, which is every merged pull request
-# (docs/agents/harness.md). A pull request starts no run: make check passing on the
-# author's machine is the gate before merge. The workflow uses no secrets.
+# (docs/agents/harness.md). A pull request starts no run of this check: make check passing on
+# the author's machine is the gate before merge. The workflow uses no secrets.
 name: check
 
 on:
