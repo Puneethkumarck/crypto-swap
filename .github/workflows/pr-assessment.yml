@@ -1,0 +1,53 @@
+# Publishes an Assessment artifact on each pull request: a Markdown brief of the change's state,
+# its size by area, a chart of where the changed lines went, and the largest files. It shows in
+# the pull request's Artifacts tab (GitHub Pull Request Artifacts, public preview), tied to the
+# commit it was written for, and each push saves a new version of it.
+#
+# The brief holds facts from `gh pr view` only; no model reads the change here. For a written
+# reading and a Code Tour of the diff, run the /pr-artifact skill (.claude/skills/pr-artifact),
+# which publishes its own Assessment and Code Tour under the author's name.
+#
+# It is not a check: it never fails a pull request for what the change holds, and make check on
+# the author's machine stays the gate before merge (docs/agents/harness.md). It uses no secret,
+# only the run's token with pull-requests: write, and runs only for branches of this repository.
+name: pr-assessment
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+# Nothing by default; the job asks for what it needs.
+permissions: {}
+
+# A newer push replaces a run still going for the same pull request.
+concurrency:
+  group: pr-assessment-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  assessment:
+    name: Publish the Assessment artifact
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install Pillow
+        run: python3 -m pip install --user --quiet pillow==12.1.1
+
+      - name: Write and publish the Assessment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          out="$RUNNER_TEMP/pr-artifact"
+          mkdir -p "$out"
+          python3 .claude/skills/pr-artifact/assessment.py "$PR" - "$out"
+          python3 .claude/skills/pr-artifact/publish.py "$GITHUB_REPOSITORY" "$PR" "$out" --expect-head "$HEAD_SHA"
