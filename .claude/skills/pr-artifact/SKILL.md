@@ -29,4 +29,4 @@ Every save is a new version; nothing is overwritten.
 
 ## In CI
 
-`.github/workflows/pr-assessment.yml` runs `assessment.py <n> - <dir>` and `publish.py ... --expect-head <sha>` on every push to a pull request from this repository. With `-` for the notes the Assessment holds facts only, and it is published by `github-actions[bot]`, so it sits beside the one this skill publishes under the author's name. In Actions, `publish.py` reserves an upload grant on the pull request before it uploads the chart.
+`.github/workflows/pr-assessment.yml` runs `assessment.py <n> - <dir>` and `publish.py ... --expect-head <sha>` on every push to a pull request from this repository. With `-` for the notes the Assessment holds facts only, and it is published by `github-actions[bot]`, so it sits beside the one this skill publishes under the author's name. In Actions, `publish.py` asks for an upload grant on the pull request before it uploads the chart; the grant needs `contents: write`, which the workflow does not give a job running branch code, so there the Assessment goes out without the chart (its Size line has the same numbers).

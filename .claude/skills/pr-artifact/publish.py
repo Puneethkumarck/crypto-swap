@@ -48,9 +48,15 @@ def put(name, typ, body_path):
 
 md_path, png = f"{d}/assessment-{n}.md", f"{d}/lines-{n}.png"
 md = open(md_path).read()
-url = upload(png, "image/png")
-print(f"uploaded {os.path.basename(png)} -> {url}")
-md = md.replace(f"./lines-{n}.png", url)
+try:
+    url = upload(png, "image/png")
+    print(f"uploaded {os.path.basename(png)} -> {url}")
+    md = md.replace(f"./lines-{n}.png", url)
+except subprocess.CalledProcessError as e:
+    # The grant answers 404 when the token cannot write the repository's contents, which the
+    # pr-assessment workflow does not ask for. The Size line already gives the lines per area.
+    print(f"::warning::chart not attached ({(e.stderr or '').strip()[:200]}); publishing without it")
+    md = "\n".join(l for l in md.split("\n") if f"(./lines-{n}.png)" not in l)
 final = f"{d}/assessment-{n}.published.md"
 open(final, "w").write(md)
 put("Assessment", "generic", final)
