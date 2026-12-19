@@ -1,0 +1,93 @@
+# Functional view
+
+**Question:** what must crypto-swap do, for whom, and what data passes between its processes?
+
+**Audience:** product and business stakeholders, and anyone new to the project. The notation is cards in swimlanes, numbered in time order, simple enough for them to edit.
+
+**State:** current, read from the system on 2026-12-14 (discovery of an existing system). Sources: [README.md](../../../README.md), [CONTEXT.md](../../../CONTEXT.md), the 55 capability specs in [openspec/specs](../../../openspec/specs), the ADRs in [docs/adr](../../adr).
+
+## Files
+
+| File | Content |
+|---|---|
+| [domain.md](domain.md) | Personas, processes, outcomes and the rules that change the flow |
+| [get-an-estimate.md](get-an-estimate.md) | P1 Get an Estimate |
+| [create-an-exchange.md](create-an-exchange.md) | P2 Create an Exchange |
+| [execute-an-exchange.md](execute-an-exchange.md) | P3 Execute an Exchange (deposit, screen, re-check or approval, sweep, convert, payout), two parts |
+| [refund-a-deposit.md](refund-a-deposit.md) | P4 Refund a deposit |
+| [handle-irregular-deposits.md](handle-irregular-deposits.md) | P5 Handle late, Extra, Cooldown and Unassigned deposits, two parts |
+| [notify-the-guest.md](notify-the-guest.md) | P6 Notify the Guest |
+| [operate.md](operate.md) | P7 Operate (review, recovery, write-off, creation pause), two parts |
+
+## Process map
+
+![Process map: P1 to P7 as numbered cards in lanes for the Exchange path, exceptions, notices and the Operator, with the Guest wallet outside](../img/fn_readme.svg)
+
+| Notation | Meaning |
+|---|---|
+| Row | A lane: the kind of work a process does |
+| Numbered blue card | A process inside crypto-swap, with its own diagram; the number is its P number |
+| Grey `EXTERNAL` card | A process outside crypto-swap |
+| Column | Rough order: the main path left to right, then what branches off it |
+| Hand-offs | Not drawn; listed with their data in the Connection points table below |
+
+## Narrative
+
+A Guest gets an **Estimate** (P1) and creates an Exchange with it (P2), receiving a Deposit Address and a private link. Their coins arrive from their own wallet and P3 carries the deposit through confirmation, Posting, screening and the re-check, then sweeps it to the Venue, converts it and pays it out. When the Exchange cannot complete before the sweep, P3 hands a refund reason to P4. Coins P3 does not take as the Exchange's deposit go to P5, which sends a late deposit back to P3. Every Status change from P3, P4 or P5 reaches P6, which emails a Guest with an email, and puts an action token in the notices that need an answer. Whatever stops or needs a person goes to the Operator in P7, whose decisions flow back to the process that stopped. The Operator also pauses creation in P2 and has action links reissued through P6.
+
+## Connection points
+
+The map draws no lines between processes; each hand-off below appears as a connection point in both processes it joins: a purple `NEXT` card ("→ P3 …", written "To P3" here) in the process it leaves and a purple `FROM` card ("From P2 …") in the process it enters. Hand-offs to the external process are drawn inside the process diagrams as the Guest's own actions ("Send coins", "Receive the coins").
+
+| Hand-off | Out of (connection point) | Into (connection point) |
+|---|---|---|
+| Estimate | P1 "To P2" | P2 "From P1" |
+| Exchange ID, Deposit Address, deadline | P2 "To P3" | P3 part A "From P2" |
+| Refund reason | P3 part A "To P4" | P4 "From P3" |
+| Deposit not taken by the Exchange | P3 part A "To P5" | P5 part A "From P3" |
+| Late deposit | P5 part A "To P3" | P3 part A "From P5" |
+| Status change (P3) | P3 part B "To P6" | P6 "From P3, P4 and P5" |
+| Status change (P4) | P4 "To P6" | P6 "From P3, P4 and P5" |
+| Status change (P5) | P5 part B "To P6" | P6 "From P3, P4 and P5" |
+| Action token: approval | P6 "To P3" | P3 part A "From P6" |
+| Action token: Refund Address | P6 "To P4" | P4 "From P6" |
+| Action token: Cooldown deposit's Refund Address | P6 "To P5" | P5 part B "From P6" |
+| Held review, stopped step, shortfall Write-off | P3 part A and B "To P7" | P7 part A "From P3", part B "From P3" |
+| Release decision, retry or return order | P7 part A "To P3" | P3 part A and B "From P7" |
+| Stopped refund | P4 "To P7" | P7 part A "From P4" |
+| Refund decision, Refund Address | P7 part A "To P4" | P4 "From P7" |
+| Deposit to return or close, held Cooldown deposit, late Refund Address, pending Write-off | P5 part A and B "To P7" | P7 part B "From P5" |
+| Return, close, review decision, released address | P7 part B "To P5" | P5 part A and B "From P7" |
+| Creation pause | P7 part B "To P2" | P2 "From P7" |
+| Action link reissue | P7 part A "To P6" | P6 "From P7" |
+
+## Trace
+
+Each persona and each process to its entry in [domain.md](domain.md).
+
+| Item | In view | Traced to | In view | Status |
+|---|---|---|---|---|
+| Guest | all process diagrams | Persona "Guest" | domain.md | matched |
+| Delegate | P2, P6 (planned flows) | Persona "Delegate" (planned) | domain.md | matched |
+| Operator | P7 | Persona "Operator" | domain.md | matched |
+| Sender | P5 part A | Paragraph on the unknown Sender under Personas | domain.md | matched |
+| P1 Get an Estimate | get-an-estimate.md | Process P1 | domain.md | matched |
+| P2 Create an Exchange | create-an-exchange.md | Process P2 | domain.md | matched |
+| P3 Execute an Exchange | execute-an-exchange.md | Process P3 | domain.md | matched |
+| P4 Refund a deposit | refund-a-deposit.md | Process P4 | domain.md | matched |
+| P5 Handle late, Extra, Cooldown and Unassigned deposits | handle-irregular-deposits.md | Process P5 | domain.md | matched |
+| P6 Notify the Guest | notify-the-guest.md | Process P6 | domain.md | matched |
+| P7 Operate | operate.md | Process P7 | domain.md | matched |
+| Guest wallet and blockchain networks | process map | External systems paragraph | domain.md | matched |
+| Operator's client | P7 elements table | none: no Ops Console screen in the repository | domain.md "Assumed" | open |
+
+The trace from each action and data element of this view to the component that performs or carries it is in the context view: [../context/README.md](../context/README.md). The trace from each data element to the table, column or derived value that holds it is in the information view: [../information/README.md](../information/README.md#trace).
+
+## Open questions
+
+Confirm with product managers:
+
+1. **Operator's client.** Operators reach only the `/ops/v1/**` API. Is there a console screen outside this repository, or do they use an HTTP tool? (assumed: an HTTP client of their choice)
+2. **Delegate flows.** ADR-0006 decides the Delegate but no spec builds it. Are a Minimum Receive at creation and Status webhooks the whole of its flow? (planned)
+3. **Sender of an Unassigned deposit.** The Operator gives the return destination; how does the Operator learn it from the sender? The specs say only that the Operator gives it. (assumed: through support)
+4. **Card styles.** `metamodel.md` has no entry for the card kinds this view uses (`guest`, `operator`, `system`, `data`, `rule`, `planned`) or for the connection point, which this view draws as a purple `FROM` or `NEXT` card. They should be added to the shared styles.

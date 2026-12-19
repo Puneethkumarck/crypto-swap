@@ -1,0 +1,61 @@
+# P6 Vendor polling and reconciliation
+
+**Concern:** every instance schedules every job. ShedLock lets one run at a time, but only for 10 minutes, and some job state lives in memory on the instance that ran it.
+
+**Initiator:** the schedulers. **Depends on:** P3 (it opens the deposit watches and withdrawals these jobs poll). **Feeds:** P3 (Venue credits and withdrawal results), P2 (registered BitGo webhooks), operators (overdue alerts).
+
+Binance sends no webhook for deposits or withdrawals, so venue-service polls. BitGo does send webhooks, so custody-service only keeps them registered and alerts on sends that do not confirm. exchange-service's creation-attempt cleanup is in P1.
+
+## Level 2
+
+![P6 Vendor polling and reconciliation as one lane per job: schedules, two venue-service polls, the venue outbox relay, two custody-service jobs](../img/conc_vendor_polling_and_reconciliation.svg)
+
+| Notation | Meaning |
+|---|---|
+| Row | A lane: who acts, or what is held |
+| Numbered card | A step. Numbers order the steps within a lane and match the table below; lanes run side by side |
+| Card without a number | A fact the step beside it uses: configuration or a rule |
+| Label on a card | Kind of step; colour repeats it |
+| Lane per job | One processing unit and what each run touches, left to right. A column is a kind of step, not a moment; the lanes run independently of one another |
+| Card colour | Green: venue- and custody-service and their tables. Grey: vendor call. Purple: schedule, Kafka topic or the next pipeline. Yellow: what the Operator sees |
+| Containers | venue-service and custody-service are Spring Boot containers; the Schedules are the Spring scheduler on every instance |
+
+| # | From → to | What it carries | Transport |
+|---|---|---|---|
+| – | Schedules (Spring scheduler, on every instance) → each job | Fixed delay | in each service |
+| 1 | Deposit credit poll (Deposit Watch, every 30 s) → venue `shedlock` | Take lock `depositCreditPollTask` | MySQL |
+| 2 | Deposit credit poll → `deposit_watch` (optimistic version) | Next page of open watches | MySQL |
+| 3 | Deposit credit poll → Binance | Deposit history | HTTPS |
+| 4 | Deposit credit poll → `venue_outbox_record` | Credit or failed check, with event | MySQL |
+| 5 | Withdrawal confirmation poll (Withdrawal Executor, every 30 s) → venue `shedlock` | Take lock `withdrawalConfirmationPollTask` | MySQL |
+| 6 | Withdrawal confirmation poll → `venue_withdrawal` (optimistic version) | Next page of accepted withdrawals | MySQL |
+| 7 | Withdrawal confirmation poll → Binance | Withdrawal history | HTTPS |
+| 8 | Withdrawal confirmation poll → `venue_outbox_record` | Completed, failed or parked, with event | MySQL |
+| 9 | Venue Outbox relay (Namastack poller, every 2 s) → `venue_outbox_record` | Poll NEW records | MySQL |
+| 10 | Venue Outbox relay → `venue-deposit-watch-status-notifications` | `DepositCreditedEvent` | Kafka |
+| 11 | Venue Outbox relay → `venue-withdrawal-status-notifications` | `WithdrawalSettledEvent` | Kafka |
+| 12 | `venue-deposit-watch-status-notifications` → P3 Exchange lifecycle | `venueCredited` signal | Kafka |
+| 13 | `venue-withdrawal-status-notifications` → P3 Exchange lifecycle | `payoutSettled` signal | Kafka |
+| 14 | Webhook reconciliation (Custody Jobs, every 10 min) → custody `shedlock` | Take lock `transferWebhookReconciliationTask` | MySQL |
+| 15 | Webhook reconciliation → BitGo | List and add transfer webhooks | HTTPS |
+| 16 | Confirmation overdue alert (Custody Jobs, every 5 min) → custody `shedlock` | Take lock `transferConfirmationOverdueTask` | MySQL |
+| 17 | Confirmation overdue alert → `transfer` | Accepted sends past deadline | MySQL |
+| 18 | Confirmation overdue alert → Operator | ERROR log once per transfer | Logs |
+
+## Six questions
+
+| Processing unit | Trigger | Can instances overlap? | Ordering or consistency needed | Partition key | Commit boundary | Retry without repeating the effect; shared state |
+|---|---|---|---|---|---|---|
+| Deposit credit poll | Fixed delay PT30S after PT30S (`application.yml` `schedule.deposit-credit-poll`) | Not while the lock holds: ShedLock `depositCreditPollTask`, `lockAtMostFor` PT10M. A run of 100 watches at up to 7 s each can reach 700 s, so another instance may then start | A credit is reported once and never lost: no deadline, a pending answer counts nothing, a Venue-wide failure stops the run (ADR-0021) | n/a: the job owns the whole table. Paging uses a cursor of the last watch asked | Each credit or failed check is its own transaction with its outbox record (`DepositWatchCommandHandler.credit`, `recordFailedCheck`) | A watch is changed only while `isWatching`, and the row has `@Version`, so two runs cannot credit twice; the loser's exception is logged and the run goes on. The cursor is an `AtomicReference` on the instance (`DepositCreditService`), so each instance pages from where it last stopped |
+| Withdrawal confirmation poll | Fixed delay PT30S after PT30S | As above, `withdrawalConfirmationPollTask` | "Failed" is published only when Binance says so; a withdrawal whose answers stay unusable is PARKED at 5 failed checks and publishes nothing (ADR-0021) | n/a; cursor as above | Completion, failure or park with its outbox record, one transaction each (`WithdrawalCommandHandler.complete`, `failConfirmation`, `recordFailedCheck`) | Changes only while `isAwaitingConfirmation`, with `@Version`; the cursor is per instance (`WithdrawalConfirmationService`) |
+| Venue Outbox relay | Poll every 2 s | One instance per outbox partition | Per Exchange in order | Exchange ID (`venue` `OutboxEventPublisher`) | After the synchronous Kafka send | 5 retries, then FAILED and counted; later records of the key wait behind it. A lost credit or withdrawal result shows only as the Workflow's `venue-credit-timeout` or `payout-timeout` (2 h) |
+| Webhook reconciliation | Fixed delay PT10M after PT10S | Not while the lock holds, `transferWebhookReconciliationTask`, PT10M | Each wallet has a webhook at 0 confirmations and at each Asset's required count; each holding wallet one at 0 | n/a | No database writes; each BitGo add is its own call | Adds only the webhooks that are missing, so a repeat run adds nothing. A failed run sets the `transfer.webhooks.reconciliation.failed` gauge to 1, held in memory on the instance that ran it (`TransferWebhookReconciliationJob`) |
+| Confirmation overdue alert | Fixed delay PT5M after PT1M | Not while the lock holds, `transferConfirmationOverdueTask`, PT10M | One ERROR alert per overdue send | n/a; pages of 100 by transfer | One transaction per transfer (`TransferCommandHandler.alertOverdue`) | The transfer records that it was alerted, so the next run skips it; a failure to record is counted and stops after `max-attempts` 5 (`TransferOverdueService`) |
+
+## Narrative
+
+Each service schedules its jobs on every instance. ShedLock, on a `shedlock` table in the service's database and on the database clock, lets one instance run a job at a time. No job sets `lockAtLeastFor`, and each instance counts its own fixed delay, so with N instances a job may run up to N times per period, one run after another. For the venue polls that means up to N Binance rounds every 30 s. The lock lasts at most 10 minutes. The custody jobs finish well inside that. The venue polls may not: each run asks Binance about up to 100 items, one call each, and a call can take 7 s before it times out, more if a body stalls, since the Binance client's body read is not bounded (learnings, #25 and #91). A run past 10 minutes lets another instance start the same poll. That is safe for money, because a credit or a completion changes a row only in its open status and under its version, but it doubles calls to Binance and can earn a rate limit, which every watch then waits out.
+
+A poll stops at the first Venue-wide failure and counts nothing against any item, so an outage costs one call per run (ADR-0021). Items that never settle do not block the rest: the cursor moves past them. The cursor lives in memory, so with several instances each keeps its own, and an instance that has not run for a while starts from where it stopped. Every item is still reached, but not evenly.
+
+A result these jobs publish travels through venue-service's outbox, which gives up after 5 retries and then holds back that Exchange's later venue results too. The Workflow would then wait until its 2-hour timeout and stop the Exchange for an operator, and the poll will not publish again because the item is no longer open.

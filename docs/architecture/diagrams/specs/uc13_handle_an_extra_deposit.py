@@ -1,0 +1,38 @@
+from svgkit import Seq
+
+d = Seq("UC-13 · Handle an extra deposit · 13.1 Open, post and return", "An extra deposit gets its own Workflow; the Exchange's Stage does not change")
+d.layer("People", "n", ("OP", "operator", "Operator"))
+d.layer("exchange-service", "a", ("OAPI", "api", "Ops Console"), ("RC", "inbox", "Result Consumers"),
+        ("AGG", "service", "Exchange Aggregate"), ("OBX", "outbox", "Exchange Outbox"),
+        ("ACT", "gear", "Workflow Activities"))
+d.layer("Platform", "d", ("XWF", "workflow", "Extra Deposit"))
+d.layer("custody-service", "b", ("TRK", "eye", "Deposit Tracker"), ("TX", "vault", "Transfer Executor"),
+        ("POOL", "vault", "Address Pool"))
+d.layer("ledger · compliance", "c", ("LED", "ledger", "Posting Consumer"), ("CMP", "api", "Compliance API"))
+
+d.step("TRK", "RC", "DepositNotification")
+d.step("RC", "AGG", "open record IRREGULAR")
+d.step("RC", "OBX", "ExtraDepositSignalEntry")
+d.step("OBX", "XWF", "signal-with-start changed")
+d.note("Exchange reads Verifying, verifyingReason IRREGULAR_DEPOSIT")
+d.step("XWF", "ACT", "next step, once confirmed")
+d.step("ACT", "LED", "PostingRequestedEvent")
+d.step("LED", "RC", "PostingProcessedEvent")
+d.step("RC", "XWF", "postingResult, routed by :X")
+d.step("XWF", "ACT", "applyPosting, record posted")
+d.step("OP", "OAPI", "return: address, reason")
+d.step("OAPI", "CMP", "screen destination")
+d.step("OAPI", "OBX", "order, action, signal entry")
+d.step("OBX", "XWF", "changed")
+d.step("XWF", "ACT", "next step")
+d.step("ACT", "TX", "RequestTransferCommand RETURN_DEPOSIT")
+d.step("TX", "RC", "TransferSettledEvent")
+d.step("RC", "XWF", "transferResult")
+d.step("XWF", "ACT", "applyTransfer, request RETURNED")
+d.step("ACT", "LED", "PostingRequestedEvent")
+d.step("LED", "RC", "PostingProcessedEvent")
+d.step("RC", "XWF", "postingResult")
+d.step("XWF", "ACT", "close the record, Verifying lifts")
+d.alt("opt", "last record closed, address held past the cooldown")
+d.step("ACT", "POOL", "ReleaseDepositAddressCommand, once")
+d.end()

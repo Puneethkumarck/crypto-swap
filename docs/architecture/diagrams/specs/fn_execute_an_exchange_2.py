@@ -1,0 +1,30 @@
+from svgkit import Board
+
+d = Board("P3 · Execute an Exchange · part B: sweep, convert, pay out",
+          "Read the numbers in order. Each lane is who acts or what is held.")
+d.lane("G", "person", "Guest", "x", "Swaps one coin for another, no account")
+d.lane("S", "service", "System actions", "a")
+d.lane("D", "database", "Data", "b")
+d.lane("R", "check", "Rules", "e")
+d.lane("P", "workflow", "Other processes", "d", "Connection points")
+d.card("P", 0, "From part A: Deposit cleared for the sweep", kind="from", color="d", number=False)
+d.card("S", 0, "Get the Venue's funding address", kind="system")
+d.card("S", 1, "Sweep the deposit from custody to the Venue", kind="system")
+d.card("S", 2, "Wait for the Venue to credit the deposit; post the sweep", kind="system")
+d.card("D", 2, "Venue credit", kind="data")
+d.card("R", 1, "Timers: 2 hours for sweep, credit and payout; 30 minutes for a Posting or Venue Order",
+       kind="rule", number=False, span=2)
+d.card("S", 3, "Place Venue Orders and post each fill", kind="system")
+d.card("D", 3, "Fill: amount, proceeds, Venue fee", kind="data")
+d.card("R", 3, "Unfilled remainder re-priced, up to 5 Venue Orders by default", kind="rule", number=False)
+d.card("P", 2, "If credit, orders or payout failed or late: → P7 Stopped step, shortfall Write-off",
+       kind="next", color="d", number=False, span=3)
+d.card("P", 3, "From P7: Retry or return order", kind="from", color="d", number=False)
+d.card("S", 4, "Withdraw the proceeds less Margin and fees to the Recipient Address", kind="system")
+d.card("D", 4, "Payout: amount, transaction hash, network fee", kind="data")
+d.card("S", 5, "Post the payout, its network fee and the Margin; Status Finished", kind="system")
+d.card("D", 5, "Status change", kind="data")
+d.card("G", 5, "Receive the coins in own wallet", kind="guest")
+d.card("G", 6, "Follow the Status on the status page or tracker", kind="guest")
+d.card("P", 6, "→ P6: Status change", kind="next", color="d")
+d.card("S", 6, "Hold the Deposit Address through its cooldown, then release it", kind="system")

@@ -1,0 +1,136 @@
+# Security perspective
+
+**Review question:** how are Guest funds, credentials and personal data protected, who can reach what, and how is misuse traced?
+
+**Scope:** the website, the five services, the ingress, the private network and the vendors, in the production target and the local sandbox. crypto-swap v1 is **not deployed and not audited** (README). Every finding about the edge or the network is therefore about a design, not a running system.
+
+**Snapshot:** branch `docs/architecture-model` at `695c0d17`, 2026-12-14. The legend for the Source column is in [README.md](README.md#how-to-read-a-review).
+
+## Sub-questions
+
+| ID | Sub-question | Requirements | Verdict |
+|---|---|---|---|
+| SEC-1 | Does only the intended traffic reach each part, both in the application and at the edge? | R1, R2, R3, R13, R15 | unverified |
+| SEC-2 | Are Guest secrets, operator keys and vendor credentials stored, compared and supplied safely? | R4, R5, R6, R7, R8, R9, R10, R16 | missed |
+| SEC-3 | Is personal data kept out of logs and kept no longer than needed? | R7, R11, R14 | unverified |
+| SEC-4 | Is every operator action and every money-moving decision traced to who or what made it? | R12 | missed |
+
+## Views used
+
+| View | File | Why |
+|---|---|---|
+| Deployment L3, production target | [l3-production-target.md](../deployment/l3-production-target.md) | The trust boundaries the ADRs require |
+| Deployment L3, local sandbox | [l3-local.md](../deployment/l3-local.md) | Where the sandbox edge differs from the target |
+| Context L2 and L3 | [l2-containers.md](../context/l2-containers.md), [component-map.md](../context/component-map.md) | Which component admits which route (E3, E6, E7, C2, C4) |
+| Information | [exchange-service.md](../information/exchange-service.md) | Which tables hold personal data and hashes |
+| Operational | [uc-02](../operational/sequences/uc-02-create-an-exchange.md), [uc-04](../operational/sequences/uc-04-receive-a-deposit.md), [uc-16](../operational/sequences/uc-16-operator-views-an-exchange.md) | Where a secret or a key is checked in a flow |
+
+## Trust boundaries
+
+This drawing overlays the production target. It adds no element the deployment view lacks; it groups them by how far each is trusted.
+
+![Trust boundaries: internet, edge and operator access, private network applications, private network data and vendor proxy, vendors](../img/persp_security.svg)
+
+| Notation | Meaning |
+|---|---|
+| Numbered band | One layer and its trust zone, from least trusted (1) to the vendors (5). Read top to bottom: each layer uses the one below it. Bands 3 and 4 are one zone, the private network |
+| Box | An element: name, [type: technology], what it does |
+| Box directly under another | The lower box is what the upper one uses |
+| Dashed strip between layers | How the upper layer reaches the lower one; chips name the transport |
+| Chips in a box | Parts, routes or topics the element holds |
+| Dashed border | Outside the system |
+| Colour | Blue: our code. Teal: the ingress. Purple: the vendor proxy we would run. Green: stores. Grey: people and vendors |
+| Dashed group in a band | A trust zone inside the band, named with how it is admitted |
+| Chip on a strip | What crosses that trust boundary, and the credential or signature it carries |
+| `UNDECIDED` | The ADRs require the zone or the part; no product or placement is chosen |
+
+### Connections across the boundaries
+
+Each row is one connection, from the element that opens it.
+
+| From | To | Route and protocol |
+|---|---|---|
+| Guest | Ingress | Pages and `/v1/guest/**` [HTTPS] |
+| BitGo webhook sender | Ingress | `/webhooks/bitgo/**` [HTTPS] |
+| Ingress | website | Every other path [HTTP] |
+| Ingress | exchange-service | `/v1/guest/**` with `X-Client-IP` [HTTP] |
+| Ingress | custody-service | `/webhooks/{vendor}/**` [HTTP] |
+| Operator | exchange-service | `/ops/v1/**` with Bearer key [HTTP] |
+| exchange-service | custody-service | `/internal/v1/**` with no credential [HTTP] |
+| exchange-service | venue-, ledger-, compliance-service | `/internal/v1/**` with no credential [HTTP] |
+| exchange-service, custody-service, venue-, ledger-, compliance-service | MySQL and Kafka | Own database and topics [JDBC, Kafka] |
+| custody-service | BitGo Express | Wallet calls [HTTP] |
+| BitGo Express | BitGo | Signed sends [HTTPS] |
+| venue-, ledger-, compliance-service | Binance | Venue Orders, withdrawals [HTTPS] |
+| venue-, ledger-, compliance-service | Didit | Screening [HTTPS] |
+| exchange-service | Postmark | Email notice [HTTPS] |
+| exchange-service | Temporal Cloud | Worker and client [gRPC] |
+
+## Requirements
+
+| ID | Requirement | Supplied by |
+|---|---|---|
+| R1 | Only `/v1/guest/**` and `/webhooks/{vendor}/**` are public; every other route is deny-by-default; a test pins the list | [ADR-0012](../../adr/0012-guest-and-webhook-access.md) |
+| R2 | The ingress forwards only the two public route sets; no service port is reachable from outside the private network; a deployment that cannot promise this must not run v1 | [ADR-0017](../../adr/0017-internal-routes-behind-the-network.md) |
+| R3 | The actuator answers only on the management port, which the ingress never routes | [ADR-0018](../../adr/0018-actuator-on-a-management-port.md) |
+| R4 | Ops routes need a key whose SHA-256 is in `OPS_OPERATORS`, compared in constant time; reached only from the private network; keys never logged | [ADR-0025](../../adr/0025-operators-are-admitted-by-a-key-from-configuration.md), spec `ops-console-access` |
+| R5 | Only a hash of the action secret and of each action token is stored; operators never see it; an action token expires after its lifetime | [ADR-0009](../../adr/0009-exchange-id-to-view-action-secret-to-act.md), spec `action-tokens` |
+| R6 | The webhook is accepted only with a valid HMAC, compared in constant time, and is only a hint | ADR-0012, spec `deposit-notification` |
+| R7 | The ingress strips and sets `X-Client-IP`; only an HMAC of the address is stored, and cleared once the Exchange is funded or expires | [ADR-0027](../../adr/0027-creation-limits-key-on-a-keyed-hash-of-an-ingress-set-ip.md), spec `creation-limits` |
+| R8 | Secrets come from environment variables; how they are supplied is not decided | [ADR-0015](../../adr/0015-no-aws-services-or-oauth2-in-v1.md) |
+| R9 | Production uses Temporal Cloud | [ADR-0005](../../adr/0005-temporal-drives-exchange-lifecycle.md) |
+| R10 | The custody vendor holds the keys; all custody access goes through our Wallet interface | [ADR-0004](../../adr/0004-custody-vendor-holds-keys.md) |
+| R11 | Logs carry identifiers, never personal data, credentials or full payloads; no log line carries an email or an action token | Coding Standards rev 153 (copy 2026-12-02), spec `exchange-notices` |
+| R12 | Every operator action records the operator, action, subject and time in the transaction of its change | ADR-0025, [ADR-0026](../../adr/0026-an-operator-action-is-recorded-in-the-transaction-of-its-change.md) |
+| R13 | No CORS; the action secret is sent only to the origin that served the page | [ADR-0023](../../adr/0023-website-and-guest-api-share-one-origin.md) |
+| R14 | How long personal data (email, addresses) is kept | none stated. The privacy page is a placeholder (`website/src/app/privacy/page.tsx` renders `LegalPlaceholder`) |
+| R15 | Browser security headers (CSP, HSTS, framing) on the website | none stated |
+| R16 | Images that handle signing are pinned | none stated |
+
+## Annotations
+
+| View | Element or relationship | Characteristic | Source, date | Requirement | Verdict |
+|---|---|---|---|---|---|
+| [component-map](../context/component-map.md) | E1 Guest API, E2 Ops Console API, E3 Operator Key Filter | Route admission pinned by `RouteAdmissionIntegrationTest` (exchange, ledger, compliance), `SecurityConfigIntegrationTest` (custody), `InternalRoutesIntegrationTest` (venue) | Test sources; 2026-12-14; CI and workstation | R1 | met |
+| [l3-production-target](../deployment/l3-production-target.md) | Ingress to services | Ingress product, rules and TLS not chosen; no ingress config in the repository | Deployment open questions 1, 2; 2026-12-14; target | R2 | unverified |
+| [l3-local](../deployment/l3-local.md) | nginx `proxy` to exchange-service | Forwards `/v1/`, wider than `/v1/guest/**`; webhooks bypass nginx through a tunnel straight to 8071 | `local/proxy/nginx.conf`, l3-local narrative; 2026-12-14; sandbox | R2 (sandbox only) | unverified |
+| [l3-production-target](../deployment/l3-production-target.md) | Management port 8081 | Actuator refused on the application port; a management-port or service-health test in each of the five services | Test sources; 2026-12-14; CI | R3 | met |
+| [l3-production-target](../deployment/l3-production-target.md) | Scraper to 8081 | Who may reach 8081 in production is open | Deployment open question 3; 2026-12-14; target | R3 | unverified |
+| [component-map](../context/component-map.md) | E3 Operator Key Filter | SHA-256 of the key, `MessageDigest.isEqual` | `OperatorKeys.java`; 2026-12-14; code | R4 | met |
+| [l3-production-target](../deployment/l3-production-target.md) | Operator to VPN or bastion | VPN or bastion not chosen; revocation needs a redeploy | ADR-0025, deployment open question 3; 2026-12-14; target | R4 | unverified |
+| [component-map](../context/component-map.md) | E7 Action Tokens | SHA-256 hex, constant-time compare; token lifetime `ACTION_TOKEN_LIFETIME` P7D | `ActionSecretHash.java`, exchange `application.yml`; 2026-12-14; code default | R5 | met |
+| [information/exchange-service](../information/exchange-service.md) | `exchange_search_view` | Leaves out the action secret hash, the email and the idempotency key | Information view; 2026-12-14; code | R5 | met |
+| [component-map](../context/component-map.md) | C2 BitGo Webhook Receiver, C4 Deposit Tracker | HMAC-SHA256 over the raw body, `MessageDigest.isEqual`; the transfer is fetched from BitGo | `BitGoWebhookReader.java`; 2026-12-14; code | R6 | met |
+| [component-map](../context/component-map.md) | E6 Creation Guard | HMAC-SHA256 IP key; `CREATION_IP_KEY_SECRET` has no default | `IpKeyHasher.java`, exchange `application.yml`; 2026-12-14; code | R7 | met |
+| [l3-production-target](../deployment/l3-production-target.md) | Ingress sets `X-Client-IP` | Only the sandbox nginx does it today | `local/proxy/nginx.conf`; 2026-12-14; sandbox | R7 | unverified |
+| [l3-production-target](../deployment/l3-production-target.md) | Environment variables of every service | BitGo token and passphrases, Binance key, Didit key, Postmark token, `OPS_OPERATORS`, `CREATION_IP_KEY_SECRET`: what fills them, and how they rotate, is open | Deployment open questions 5, 7; 2026-12-14; target | R8 | unverified |
+| [l3-production-target](../deployment/l3-production-target.md) | exchange-service to Temporal Cloud | `TemporalConfiguration` sets target and namespace only: no mTLS certificate, no API key | `TemporalConfiguration.java`; 2026-12-14; code | R9 | missed |
+| [l3-production-target](../deployment/l3-production-target.md) | BitGo Express | Holds wallet passphrases inside the network that admits `/internal/v1/**` with no credential; placement open | Deployment open question 6, ADR-0017; 2026-12-14; target | R2, R10 | unverified |
+| [l3-custody-service](../context/l3-custody-service.md) | C6 BitGo Wallet Adapter behind `Wallet` | Port `custody/domain/wallet/Wallet.java`; keys at BitGo | Code; 2026-12-14; code | R10 | met |
+| [information/exchange-service](../information/exchange-service.md) | `exchange.email`, `recipient_address`, `refund_address` | Kept with the Exchange; no deletion job or retention rule found | Information view; 2026-12-14; code | R14 | unverified |
+| [information/exchange-service](../information/exchange-service.md) | `exchange.creation_ip_key` | HMAC only; cleared at funding or expiry | Spec `creation-limits`; 2026-12-14; code | R7 | met |
+| [l3-production-target](../deployment/l3-production-target.md) | Workflow history in Temporal Cloud | No payload codec configured, so Workflow inputs and results leave in clear JSON. Whether they carry addresses or emails | `??` | R14 | unverified |
+| [component-map](../context/component-map.md) | E13 Notifier, E14 Postmark Adapter | Link tracking `None` so the token never passes Postmark's click tracker | ADR-0028; 2026-12-14; code | R11, R5 | met |
+| [l3-website](../context/l3-website.md) | W1 to W4 pages | No CSP, HSTS or framing header in `next.config.ts` or the sandbox nginx | Code search; 2026-12-14; code | R15 | unverified |
+| [component-map](../context/component-map.md) | E17 Operator Audit Trail | Written in the transaction of the change; a failed record rolls the change back | ADR-0026 test; 2026-12-14; code | R12 | met |
+| [component-map](../context/component-map.md) | E16 Write-offs | Only an operator's approval posts to `LOSSES`, recorded in the audit trail | ADR-0031; 2026-12-14; code | R12 | met |
+| [uc-17](../operational/sequences/uc-17-review-a-held-exchange.md) | E2 to O4, link a KYC document | The link is made in compliance-service and the audit record is written only once its answer returns, so a crash between them leaves a change with no record | Root README, Operator recovery; 2026-12-14; code | R12 | missed |
+| [l3-local](../deployment/l3-local.md) | Sandbox image `bitgo/express:latest` | Not pinned; the proxy that signs sends could change under the same tag | `local/compose.yaml`; 2026-12-14; sandbox | R16 | unverified |
+
+## Conclusions
+
+**SEC-1, routes: unverified.** The application half is met: every service pins its public, internal and ops routes in a test, and the actuator is refused on the application port. The edge half rests on an ingress and a private network that do not exist yet. ADR-0017 says a deployment that cannot promise them must not run v1.
+- Follow-up (gap): choose the ingress and the network enforcement, then add a deployment smoke test that calls `/ops/v1`, `/internal/v1` and `:8081` from outside and expects no answer.
+- Follow-up (view change): the sandbox should route `/webhooks/bitgo/**` through nginx and forward only `/v1/guest/`, as [l3-local.md](../deployment/l3-local.md) asks.
+
+**SEC-2, secrets and keys: missed.** Hashing and constant-time compares are done right for the action secret, action tokens, operator keys, the IP key and the webhook. But ADR-0005 puts production on Temporal Cloud, and the code has no way to authenticate to it. Secret supply and rotation are open, and BitGo Express, which holds wallet passphrases, would sit inside a network that admits internal routes with no credential.
+- Follow-up (gap): add mTLS or API-key settings to `TemporalConfiguration`, with the credential from the environment.
+- Follow-up (ADR proposal): decide how secrets are supplied and rotated, and where BitGo Express runs and who may reach it.
+
+**SEC-3, personal data: unverified.** Logging rules exist and specs pin them for emails, tokens and operator keys. No retention period is stated for emails and addresses, the privacy page is a placeholder, and no one has checked what Workflow history sends to Temporal Cloud.
+- Follow-up (gap): the owner states a retention period per personal field, which needs a jurisdiction first (see [location.md](location.md)).
+- Follow-up (gap): list what each Workflow input and result carries; decide whether a payload codec is needed before Temporal Cloud.
+- Follow-up (gap): ask the owner whether the website needs CSP and HSTS headers, and which ones.
+
+**SEC-4, tracing misuse: missed.** Every operator action inside exchange-service, including Write-off approvals, is recorded with the operator's name in the transaction of its change. A forged webhook cannot record a deposit, and abuse of creation can be traced by hashing a suspect address under the same key. The exception is linking a KYC document: the change happens in compliance-service first, and the record follows. ADR-0026 does not cover that case.
+- Follow-up (ADR proposal): refine ADR-0026 for an operator action whose change is in another service, for example by recording the intent before the call and its outcome after.

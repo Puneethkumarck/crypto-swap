@@ -1,0 +1,33 @@
+from svgkit import Board
+
+d = Board("Development · Level 1 · Topology",
+          "Who changes crypto-swap, through which delivery process, into which environment. Read the numbers in order.")
+d.LANE_LABEL = 92
+d.lane("MT", "operator", "Maintainer", "x", "Employee")
+d.lane("CA", "person", "Coding agent", "x", "One issue per run")
+d.lane("RA", "eye", "Review agents", "x", "Fresh per issue")
+d.lane("GH", "browser", "GitHub", "n", "Issues; one monorepo")
+d.lane("P", "gear", "Delivery processes", "t")
+d.lane("E", "cloud", "Environments", "c")
+
+d.card("MT", 0, "Labels issues ready-for-agent")
+d.card("GH", 0, "GitHub Issues: ready-for-agent, ready-for-human", span=2, number=False)
+d.card("CA", 1, "Picks one issue, runs the work loop")
+d.card("P", 1, "Work loop: /issue-to-pr", kind="skill", number=False)
+d.card("P", 2, "Work loop commits, pushes")
+d.card("GH", 2, "Branch feat/N-change-name", span=2, number=False, color="a")
+d.card("RA", 2, "Read the diff: spec review, code review")
+d.card("P", 3, "Work loop runs the merge gate")
+d.card("P", 3, "Merge gate: make check, local, before merge", kind="gate", number=False)
+d.card("E", 3, "Workstation build: laptop or agent worktree, Gradle, Docker", number=False)
+d.card("P", 4, "Work loop opens the pull request")
+d.card("GH", 4, "Pull request, squash merge into main", number=False, color="a")
+d.card("MT", 4, "Merges held pull requests")
+d.card("GH", 5, "main: a push triggers CI", number=False, color="a")
+d.card("P", 5, "CI: check.yml runs make check", kind="CI")
+d.card("E", 5, "CI: GitHub-hosted runner", number=False)
+d.card("MT", 6, "Runs sandbox start from a working tree")
+d.card("P", 6, "Sandbox start: sandbox.sh up builds jars, starts processes", kind="manual", number=False)
+d.card("E", 6, "Local sandbox: whole system, vendor test environments", number=False)
+d.card("P", 7, "Deploy from main", kind="not built", number=False, color="n")
+d.card("E", 7, "Production: decided by ADRs only", kind="not built", number=False, color="n")

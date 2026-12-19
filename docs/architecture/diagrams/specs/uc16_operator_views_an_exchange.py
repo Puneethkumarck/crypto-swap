@@ -1,0 +1,33 @@
+from svgkit import Seq
+
+d = Seq("UC-16 · Operator views an Exchange", "Search, view and read the record of an Exchange; nothing changes")
+d.layer("People", "n", ("OP", "operator", "Operator"))
+d.layer("exchange-service", "a", ("KEY", "key", "Operator Key Filter"), ("OAPI", "api", "Ops Console API"),
+        ("AGG", "service", "Exchange Aggregate"), ("SC", "gateway", "Service Clients"),
+        ("AUD", "ledger", "Operator Audit Trail"))
+d.layer("ledger", "c", ("LAPI", "api", "Internal Ledger API"))
+d.layer("compliance", "c", ("CMP", "check", "Internal Compliance API"))
+
+d.step("OP", "KEY", "any Ops request, bearer key")
+d.alt("alt", "key hash matches an entry, in constant time")
+d.step("KEY", "OAPI", "admitted, entry's name is the principal")
+d.otherwise("missing or unknown key")
+d.reply("KEY", "OP", "401, does not say which")
+d.end()
+d.step("OP", "OAPI", "search Exchanges")
+d.step("OAPI", "AGG", "search view, newest first, paged")
+d.reply("OAPI", "OP", "page of Exchanges")
+d.step("OP", "OAPI", "view one Exchange")
+d.step("OAPI", "AGG", "Exchange with all its records")
+d.reply("OAPI", "OP", "Exchange view")
+d.step("OP", "OAPI", "read its Postings")
+d.step("OAPI", "SC", "read Postings")
+d.step("SC", "LAPI", "get Postings")
+d.reply("LAPI", "OAPI", "Postings, oldest first")
+d.step("OP", "OAPI", "read its compliance record")
+d.step("OAPI", "SC", "read the compliance record")
+d.step("SC", "CMP", "get compliance record")
+d.reply("CMP", "OAPI", "screenings, decisions, KYC links")
+d.step("OP", "OAPI", "read operator actions on it")
+d.step("OAPI", "AUD", "actions on the subject, newest first")
+d.reply("AUD", "OP", "operator, action, reason, time")

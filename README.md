@@ -80,7 +80,7 @@ Key design choices:
 - **Operators by key.** The Ops Console admits an operator by a key from configuration, which holds only its SHA-256 ([ADR-0025](docs/adr/0025-operators-are-admitted-by-a-key-from-configuration.md)).
 - **An accessible website of its own.** The Guest website has its own identity and targets WCAG 2.2 AA ([ADR-0032](docs/adr/0032-the-website-has-its-own-identity-and-meets-wcag-2-2-aa.md)). Its tokens and rules are in [DESIGN.md](DESIGN.md), and a test holds the stylesheet to it.
 
-All 32 decisions are recorded as [Architecture Decision Records](docs/adr), and the behaviour of each capability is specified in [`openspec/specs`](openspec/specs).
+All 32 decisions are recorded as [Architecture Decision Records](docs/adr), and the behaviour of each capability is specified in [`openspec/specs`](openspec/specs). The [architecture description](docs/architecture/README.md) has the C4 diagrams, a sequence diagram per use case, and the information, concurrency, development and deployment views.
 
 ## Tech stack
 
@@ -165,6 +165,7 @@ Contributors, human or agent, start with [AGENTS.md](AGENTS.md).
 ├── local/                  # laptop sandbox: compose stack, Binance stub, evidence capture
 ├── config/                 # Spotless and Checkstyle configuration
 ├── bin/                    # build helpers (changed-build check, worker limit)
+├── docs/architecture/      # C4, sequence diagrams and other architecture views
 ├── docs/adr/               # Architecture Decision Records
 ├── docs/agents/            # harness, work loop, learnings, triage
 ├── docs/images/            # the illustrations in this README
